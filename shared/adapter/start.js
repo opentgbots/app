@@ -13,12 +13,14 @@ import { realFetch } from './network.js';
 import { checkAccess, fingerprint } from '../access/access.js';
 import { accessStore } from '../access/d1-store.js';
 import { createApi } from './api.js';
+import { isFirstTime } from './once.js';
 
 /** What the shared code itself says to people. */
 export const REPLIES = {
   expired: 'This link has expired. Open the OpenTgBots app and ask for a new one.',
   stranger: 'This is not your bot.',
   failed: 'Sorry, something went wrong. Please try again.',
+  repeated: 'I may not have finished with your last message. Please check before you send it again.',
 };
 
 /**
@@ -57,16 +59,28 @@ export function createStart(handlers, label, send = realFetch) {
       const { who, update } = await checkAccess(await request.json(), accessStore(env.DB));
 
       if (who === 'owner' || who === 'claimed') {
+        // If this fails, Telegram sends the update again, which is still safe: the bot hasn't started.
+        if (!(await isFirstTime(env.DB, update.update_id))) {
+          // The first attempt was cut off, or its "OK" got lost on the way. We can't tell which, so the bot
+          // doesn't run again, and the owner is asked to look. Our "OK" ends the repeating.
+          await tell(api, chatOf(update), REPLIES.repeated);
+          return new Response('repeated');
+        }
         await runBot(handlers, update, api);
       } else if (REPLIES[who]) {
-        // If this message can't be sent, for example because the person has blocked the bot, nothing is lost.
-        await api.sendMessage({ chat_id: update.message.chat.id, text: REPLIES[who] }).catch(() => {});
+        await tell(api, chatOf(update), REPLIES[who]);
       }
       // Telegram only looks at the status, 200. The word helps when testing.
       return new Response(who);
     },
   };
 }
+
+/** The chat an update belongs to. For a button press, that is the chat of its message. */
+const chatOf = (update) => (update.message ?? update.edited_message ?? update.callback_query.message).chat;
+
+/** Send a short text. If that fails, for example because the person has blocked the bot, nothing is lost. */
+const tell = (api, chat, text) => api.sendMessage({ chat_id: chat.id, text }).catch(() => {});
 
 /** Pass an update on to the matching function of the bot, and tell the owner if it fails. */
 async function runBot(handlers, update, api) {
@@ -81,7 +95,6 @@ async function runBot(handlers, update, api) {
     console.error(error);
     // We don't pass the error on. Telegram would send the update again, and the bot would repeat whatever it
     // had already done, such as counting an expense twice.
-    const chat = (update[type].message ?? update[type]).chat; // for a button press, the chat of its message
-    await api.sendMessage({ chat_id: chat.id, text: REPLIES.failed }).catch(() => {});
+    await tell(api, chatOf(update), REPLIES.failed);
   }
 }

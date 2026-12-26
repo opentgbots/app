@@ -16,6 +16,7 @@ import { waitFor, workers } from '../../experiments/lib/workers.mjs';
 import { fingerprint, newOwnerCode } from '../../shared/access/access.js';
 import { ACCESS_TABLE, SAVE_CODE } from '../../shared/access/d1-store.js';
 import { KV_TABLE } from '../../shared/adapter/kv.js';
+import { UPDATES_TABLE } from '../../shared/adapter/once.js';
 
 const NAME = 'otb-live-test';
 const LABEL = 'live-test 1.0.0';
@@ -32,6 +33,10 @@ export default async function (message, ctx) {
     await kv.set('result:greeted', JSON.stringify(ctx.update).includes('otb-') ? 'the bot saw the code' : 'yes');
   }
   if (message.text === 'count') await kv.incr('result:count');
+  if (message.text === 'burn') {
+    await kv.incr('result:burn');
+    for (let i = 0; ; i += 1) Math.sqrt(i); // computes forever, until Cloudflare stops it
+  }
   if (message.text === 'fail') throw new Error('on purpose');
   if (message.text === 'work') {
     await kv.set('n', 2n ** 53n + 1n);
@@ -69,8 +74,8 @@ function check(what, actual, expected) {
 try {
   // --- Install -----------------------------------------------------------------------
   const database = await w.ensureDatabase(NAME);
-  await w.sql(database.uuid, ACCESS_TABLE + KV_TABLE);
-  await w.sql(database.uuid, ACCESS_TABLE + KV_TABLE); // repeating it must be fine
+  await w.sql(database.uuid, ACCESS_TABLE + KV_TABLE + UPDATES_TABLE);
+  await w.sql(database.uuid, ACCESS_TABLE + KV_TABLE + UPDATES_TABLE); // repeating it must be fine
   const program = await w.ensureProgram(NAME);
   const url = program.subdomain.url;
 
@@ -97,15 +102,17 @@ try {
   ]);
   check('the bot is live', (await waitFor(url, (_, body) => body === `OpenTgBots: ${LABEL}`)).ready, true);
 
-  /** Send the bot a message as Telegram would. Returns the bot's verdict, such as "owner". */
-  async function write(person, text, given = secret) {
-    const response = await fetch(url, {
+  let updates = 0; // every message gets its own number, as from Telegram
+  /** Send the bot a message as Telegram would. Returns the whole answer. */
+  async function deliver(person, text, given = secret, number = (updates += 1)) {
+    return fetch(url, {
       method: 'POST',
       headers: { 'X-Telegram-Bot-Api-Secret-Token': given, 'User-Agent': 'otb-test/1.0' },
-      body: JSON.stringify({ update_id: 1, message: { text, from: { id: person }, chat: { id: person, type: 'private' } } }),
+      body: JSON.stringify({ update_id: number, message: { text, from: { id: person }, chat: { id: person, type: 'private' } } }),
     });
-    return response.text();
   }
+  /** The same, but returns only the bot's verdict, such as "owner". */
+  const write = async (...message) => (await deliver(...message)).text();
   /** Look into the bot's database. */
   const stored = async (key) => {
     const { results } = await w.sql(database.uuid, 'SELECT value FROM otb_kv WHERE key = ?', [key]);
@@ -144,6 +151,16 @@ try {
     website: 'Error This bot tried to contact a website. Contract 1 allows only calls to Telegram, through `api`.',
   });
   check('a mistake in the bot doesn\'t reach Telegram', await write(owner, 'fail'), 'owner');
+
+  // --- Repeated messages ------------------------------------------------------------------
+  const twins = await Promise.all([1, 2, 3].map(() => write(owner, 'count', secret, 5000)));
+  check('of three copies at once, one is handled', twins.sort(), ['owner', 'repeated', 'repeated']);
+  check('the copies were counted once', await stored('result:count'), 21);
+  const stopped = await deliver(owner, 'burn', secret, 5001);
+  say(`      a bot that computes forever: Cloudflare answers ${stopped.status} ${(await stopped.text()).slice(0, 80)}`);
+  check('that answer makes Telegram send the message again', stopped.ok, false);
+  check('the second time, the bot doesn\'t run', await write(owner, 'burn', secret, 5001), 'repeated');
+  check('the work before the stop was done once', await stored('result:burn'), 1);
 } finally {
   // `finally` runs even if something above failed, so nothing stays behind.
   await w.removeProgram(NAME);

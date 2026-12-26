@@ -6,6 +6,7 @@ import { beforeEach, mock, test } from 'node:test';
 import { fingerprint, newOwnerCode } from '../shared/access/access.js';
 import { ACCESS_TABLE, SAVE_CODE } from '../shared/access/d1-store.js';
 import { BotApiError, createApi } from '../shared/adapter/api.js';
+import { UPDATES_TABLE, isFirstTime } from '../shared/adapter/once.js';
 import { REPLIES, createStart } from '../shared/adapter/start.js';
 import { SDK_NAMES } from '../shared/contract/bot-json.js';
 import { fakeD1 } from './helpers/fake-d1.mjs';
@@ -15,6 +16,7 @@ const SECRET = 'webhook-secret';
 let env; // what Cloudflare gives a program
 let sent; // every call to Telegram that the code under test made
 let telegramAnswers; // what our stand-in for Telegram says
+let lastUpdate; // the number of the last update, so that each one gets its own, as from Telegram
 
 /** Plays Telegram: remembers the call and gives the prepared answer. */
 const send = async (url, options) => {
@@ -25,7 +27,8 @@ const texts = () => sent.map((call) => call.parameters.text);
 
 beforeEach(() => {
   env = { DB: fakeD1(), BOT_TOKEN: TOKEN, WEBHOOK_SECRET: SECRET };
-  env.DB.exec(ACCESS_TABLE);
+  env.DB.exec(ACCESS_TABLE + UPDATES_TABLE);
+  lastUpdate = 0;
   sent = [];
   telegramAnswers = () => Response.json({ ok: true, result: { message_id: 1 } });
   mock.method(console, 'error', () => {}); // the tests cause errors on purpose; keep the output readable
@@ -76,7 +79,7 @@ test('a bot can\'t disconnect itself', async () => {
 const deliver = (program, update, secret = SECRET) => program.fetch(new Request('https://bot.example', {
   method: 'POST', headers: secret === null ? {} : { 'X-Telegram-Bot-Api-Secret-Token': secret }, body: JSON.stringify(update),
 }), env);
-const message = (person, text) => ({ update_id: 1, message: { text, from: { id: person }, chat: { id: person, type: 'private' } } });
+const message = (person, text) => ({ update_id: ++lastUpdate, message: { text, from: { id: person }, chat: { id: person, type: 'private' } } });
 /** Make person 1 the owner. */
 async function claim(program) {
   const code = newOwnerCode();
@@ -93,7 +96,7 @@ test('only the owner reaches the bot', async () => {
   await deliver(program, message(1, 'hello'));
   await deliver(program, message(2, 'hello'));
   // The new owner's link arrives as a plain /start, so that the bot can greet them.
-  assert.deepEqual(seen, [['/start', 1], ['hello', 1]]);
+  assert.deepEqual(seen, [['/start', 2], ['hello', 3]]);
 });
 
 test('requests that aren\'t from Telegram are refused', async () => {
@@ -119,7 +122,7 @@ test('if the bot fails, the owner is told and Telegram doesn\'t send the message
   }, 'test 1.0.0', send);
   await claim(program);
   assert.equal((await deliver(program, message(1, 'x'))).status, 200);
-  await deliver(program, { callback_query: { from: { id: 1 }, message: { chat: { id: 1, type: 'private' } } } });
+  await deliver(program, { update_id: 90, callback_query: { from: { id: 1 }, message: { chat: { id: 1, type: 'private' } } } });
   assert.deepEqual(texts(), [REPLIES.failed, REPLIES.failed]);
   assert.equal(sent[1].parameters.chat_id, 1);
   // The same when not even that message can be sent.
@@ -133,10 +136,41 @@ test('if the database fails before the bot runs, Telegram should try again', asy
   await assert.rejects(deliver(createStart({ message: assert.fail }, 'test 1.0.0', send), message(1, 'x')));
 });
 
+test('a message that Telegram sends again is not handled again', async () => {
+  let handled = 0;
+  const program = createStart({ message: () => { handled += 1; } }, 'test 1.0.0', send);
+  await claim(program);
+  const update = message(1, 'lunch 12');
+  assert.equal(await (await deliver(program, update)).text(), 'owner');
+  const again = await deliver(program, update);
+  assert.deepEqual([again.status, await again.text()], [200, 'repeated']); // 200 makes Telegram stop
+  assert.equal(handled, 2); // /start and the message, each once
+  assert.deepEqual(texts(), [REPLIES.repeated]);
+  // The same text in a new message is a new message.
+  await deliver(program, message(1, 'lunch 12'));
+  assert.equal(handled, 3);
+  // The note about a button press goes to the chat of its message.
+  const press = { update_id: 92, callback_query: { from: { id: 1 }, message: { chat: { id: 1, type: 'private' } } } };
+  await deliver(program, press);
+  await deliver(program, press);
+  assert.deepEqual(texts(), [REPLIES.repeated, REPLIES.repeated]);
+});
+
+test('message numbers are remembered for two days, and strangers leave none', async () => {
+  const day = 24 * 60 * 60;
+  assert.equal(await isFirstTime(env.DB, 5, 1000), true);
+  assert.equal(await isFirstTime(env.DB, 5, 1000 + 2 * day), false);
+  assert.equal(await isFirstTime(env.DB, 6, 1001 + 2 * day), true);
+  const count = async () => (await env.DB.prepare('SELECT count(*) AS n FROM otb_updates').first()).n;
+  assert.equal(await count(), 1); // number 5 is forgotten
+  await deliver(createStart({ message: assert.fail }, 'test 1.0.0', send), message(2, 'hello'));
+  assert.equal(await count(), 1);
+});
+
 test('updates the bot has no function for are dropped quietly', async () => {
   const program = createStart({ message: () => {} }, 'test 1.0.0', send);
   await claim(program);
-  assert.equal((await deliver(program, { edited_message: message(1, 'x').message })).status, 200);
+  assert.equal((await deliver(program, { update_id: 91, edited_message: message(1, 'x').message })).status, 200);
   assert.deepEqual(sent, []);
 });
 

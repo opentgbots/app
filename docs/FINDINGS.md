@@ -122,4 +122,7 @@ removes everything again. The adapter, the access check and the owner link behav
   beyond 2^53, and people with the largest possible Telegram numbers can own a bot.
 - **Nothing is lost when messages arrive together.** Twenty messages at once were counted as twenty, and of ten people
   opening one owner link at once, exactly one got the bot.
+- **A bot that computes for too long is stopped, and Telegram would then repeat the message.** Cloudflare answered with
+  status 503. With the number of each message written down first, the repeated message didn't reach the bot, and of three
+  copies arriving at once, exactly one was handled.
 - Not tested: a real person writing to the real bot. That comes with the installer, in session 3.

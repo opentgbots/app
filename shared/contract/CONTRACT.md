@@ -103,9 +103,9 @@ Rules for the code itself:
 - **The owner link is handled for you.** When someone becomes the owner, the bot receives a plain `/start`, so answer
   that with a greeting. The one-time code never reaches the bot. Codes start with `otb-`; other `/start` texts arrive
   unchanged.
-- **Errors are caught.** If a handler fails, the owner reads that something went wrong. We don't ask Telegram to
-  send the message again, because the bot may already have done half of its work. There is one exception: if Cloudflare
-  stops a bot that computes for too long, nobody can catch that, and Telegram may send the same message again.
+- **Errors are caught.** If a handler fails, the owner reads that something went wrong.
+- **No message is handled twice.** If Cloudflare stops a bot halfway, Telegram sends the message again. The bot doesn't
+  run again then, because it may already have saved something. Instead, the owner is asked to check.
 - **Names that start with `otb_`** in the database belong to the shared code.
 
 ## Versions
