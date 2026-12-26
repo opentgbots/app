@@ -4,7 +4,7 @@
  * It is a thin layer around installer/, which the phone app will use as well. The steps for people are in
  * docs/INSTALL.md.
  *
- * Usage: npm run otb -- <what to do>     (run it without anything to see the list)
+ * Usage, in the folder of this repo: node command/otb.mjs <what to do>     (without anything, it shows the list)
  */
 
 import { spawnSync } from 'node:child_process';
@@ -17,7 +17,9 @@ import { createInstaller } from '../installer/installer.js';
 import { readBot, readShared } from './files.mjs';
 import { CLOUDFLARE, TELEGRAM, USUAL_FILE, createTokenFile, readTokenFile } from './tokens.mjs';
 
-const HELP = `What to do:
+const HELP = `Usage: node command/otb.mjs <what to do>
+
+What to do:
   prepare            make an empty token file and show where the tokens come from
   install FOLDER     install the bot in this folder, or finish an interrupted install
   update FOLDER      replace the installed bot by the version in this folder

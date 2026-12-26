@@ -42,7 +42,7 @@ export function createTokenFile(file) {
  *   stops if its line is empty. `redact` replaces every token in a text by its name
  */
 export function readTokenFile(file) {
-  if (!existsSync(file)) throw new Error(`There is no token file at ${file}. Make one with "prepare".`);
+  if (!existsSync(file)) throw new Error(`There is no token file at ${file}. Make one with: node command/otb.mjs prepare --tokens ${file}`);
   // The last digits of `mode` say who may read the file. If anyone else can, we stop. Windows has no such digits.
   if (process.platform !== 'win32' && statSync(file).mode & 0o077) {
     throw new Error(`Other people on this computer can read ${file}. Run: chmod 600 ${file}`);

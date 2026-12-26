@@ -10,17 +10,24 @@ You need:
 - Telegram on your phone or computer.
 - A free Cloudflare account that you use for nothing else. The token you will create can change every program in it.
 
-Run all commands in the folder `app`.
+## Before you start: open the right folder
+
+All commands on this page work only inside the folder `app`. Open a terminal and go there first. If your repos are in
+`opentgbots` in your home folder, that is:
+
+    cd ~/opentgbots/app
+
+Do this again whenever you open a new terminal. "Cannot find module" means that you are in another folder.
 
 ## 1. Make the token file
 
-    npm run otb -- prepare
+    node command/otb.mjs prepare
 
 This makes an empty file that only you can read, and prints its place and a link. An existing file stays as it is.
 
 To keep the tokens of a second account apart, add `--tokens` and another file name to **every** command on this page:
 
-    npm run otb -- prepare --tokens ~/.config/opentgbots/second.env
+    node command/otb.mjs prepare --tokens ~/.config/opentgbots/second.env
 
 ## 2. Create the Cloudflare token
 
@@ -40,7 +47,7 @@ Never put a token in a chat, an e-mail or a repo.
 
 ## 4. Install
 
-    npm run otb -- install ../hello-world
+    node command/otb.mjs install ../hello-world
 
 This takes about ten seconds, or up to three minutes for the first bot of an account. If it stops halfway, run it again.
 
@@ -49,7 +56,7 @@ greets you by name and answers your messages. Everybody else gets "This is not y
 
 If the link has expired, this makes a new one:
 
-    npm run otb -- link hello-world
+    node command/otb.mjs link hello-world
 
 You can now empty the line `TELEGRAM_BOT_TOKEN=`. The bot keeps its own copy at Cloudflare, stored encrypted.
 
@@ -57,10 +64,10 @@ You can now empty the line `TELEGRAM_BOT_TOKEN=`. The bot keeps its own copy at 
 
 | What you want | Command |
 | --- | --- |
-| See which bots are installed | `npm run otb -- list` |
-| Compare the installed code with the code in the folder | `npm run otb -- check ../hello-world` |
-| Install a newer version of the bot | `npm run otb -- update ../hello-world` |
-| Remove the bot and everything it remembers | `npm run otb -- remove hello-world` |
+| See which bots are installed | `node command/otb.mjs list` |
+| Compare the installed code with the code in the folder | `node command/otb.mjs check ../hello-world` |
+| Install a newer version of the bot | `node command/otb.mjs update ../hello-world` |
+| Remove the bot and everything it remembers | `node command/otb.mjs remove hello-world` |
 
 After a removal, the empty bot stays in BotFather until you delete it there with `/deletebot`. The Cloudflare token stays
 valid until you delete it in your Cloudflare account, under "Manage account", "Account API tokens".

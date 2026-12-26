@@ -151,3 +151,8 @@ the command installed, checked, updated and removed Hello World with the real te
   check and removal ran with a token file that didn't contain the bot token.
 - Not tested yet: a person opening the owner link of the real bot, a Cloudflare account signed up with an e-mail address, and
   what Cloudflare answers when a public name is already taken.
+
+### The first person to follow the steps
+
+- The very first command failed: it ran in the wrong folder, and the lone `--` that npm needs before `prepare` was typed as
+  `--prepare`. The steps now begin with the folder, and use `node command/otb.mjs`, which needs no such `--`.
