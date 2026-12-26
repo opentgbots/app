@@ -126,3 +126,28 @@ removes everything again. The adapter, the access check and the owner link behav
   status 503. With the number of each message written down first, the repeated message didn't reach the bot, and of three
   copies arriving at once, exactly one was handled.
 - Not tested: a real person writing to the real bot. That comes with the installer, in session 3.
+
+## Session 3: the installer (26 December 2026)
+
+`npm run test:installer` runs the installer against the test Cloudflare account and plays Telegram itself. After that,
+the command installed, checked, updated and removed Hello World with the real test bot.
+
+- **Every interruption can be repaired by starting again.** The local tests break the connection at every single request
+  of an install, an update and a removal, once before and once after the request did its work. On the real Cloudflare we
+  broke it at four places of an install and one of a removal.
+- **An update can't change which kinds of messages Telegram sends.** Only the bot token can do that, and it is gone after
+  the install. So the installer asks for every kind in the contract from the beginning, and the shared code ignores what
+  a bot doesn't handle. A later contract with more kinds will need another way for bots that are already installed.
+- **A new owner link needs the bot's username**, which nobody can look up without the bot token. The installer saves it on
+  Cloudflare as an ordinary setting, together with the bot's Telegram number.
+- **Telegram may still know our old address.** If a removal can't reach Telegram, for example because the token was revoked,
+  the address stays there. A new install first refused such a bot, because it seemed to work for another program. It now
+  recognises its own address. Only the test on the real Cloudflare showed this.
+- **Code that can't start never replaces a working bot.** Cloudflare refuses the upload with error 10021, and the old version
+  goes on answering.
+- **Notes on a version work.** We save the bot's version and a fingerprint of the shared code in Cloudflare's field
+  `workers/tag`, so "Check code" can tell a change by somebody from a bot installed with an older OpenTgBots.
+- **Removal with the real bot:** the cleanup program disconnected it, and Telegram confirmed that no address was left. Update,
+  check and removal ran with a token file that didn't contain the bot token.
+- Not tested yet: a person opening the owner link of the real bot, a Cloudflare account signed up with an e-mail address, and
+  what Cloudflare answers when a public name is already taken.

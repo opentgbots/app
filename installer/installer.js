@@ -1,0 +1,450 @@
+/**
+ * The installer: puts bots into a person's own Cloudflare account, updates them, checks their code and removes
+ * them. It follows "Install, update and removal rules" in the plan.
+ *
+ * Every step can be repeated. If the phone loses its connection halfway, the person simply starts the same thing
+ * again, and it goes on with whatever is already there.
+ *
+ * The phone app and the developer command both use this file. So it has nothing that only Node has, it prints
+ * nothing, and it gets everything it needs from outside.
+ */
+
+import { ACCESS_TABLE, SAVE_CODE } from '../shared/access/d1-store.js';
+import { fingerprint, newOwnerCode, ownerLink } from '../shared/access/access.js';
+import { KV_TABLE } from '../shared/adapter/kv.js';
+import { UPDATES_TABLE } from '../shared/adapter/once.js';
+import { ANSWER_FITS, UPDATE_TYPES, checkDescription } from '../shared/contract/bot-json.js';
+import { PREFIX, createCloudflare } from './cloudflare.js';
+import { InstallerError } from './errors.js';
+import { START, differences, labelOf, packageBot, sharedVersion } from './package.js';
+import { createTelegram } from './telegram.js';
+
+/** How long an owner link works, in seconds: one hour. The app can always make a new one. */
+const LINK_SECONDS = 60 * 60;
+/** How long we wait for a public address. The first one of a new account took 70 seconds in our test. */
+const ADDRESS_MS = 180_000;
+/** How long we wait for the cleanup program. Its address already works, so this is short. */
+const CLEANUP_MS = 60_000;
+
+/** The note on a version whose code is the cleanup program and no longer the bot. */
+const CLEANUP = 'cleanup';
+
+/** All tables of the shared code. Creating them again changes nothing. */
+const TABLES = ACCESS_TABLE + KV_TABLE + UPDATES_TABLE;
+
+/** Everything a program is connected to. An update takes all of it over, so it needs no bot token. */
+const CONNECTIONS = ['DB', 'BOT_TOKEN', 'WEBHOOK_SECRET', 'BOT_ID', 'BOT_USERNAME'];
+
+/** The name on Cloudflare, for the program and for its database. */
+const nameOf = (id) => PREFIX + id;
+
+/** A random text that nobody can guess: 64 characters from 0-9 and a-f. Telegram and web headers accept it. */
+const randomSecret = () =>
+  [...crypto.getRandomValues(new Uint8Array(32))].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+
+/** Is version `a` older than version `b`? Compares number by number, so that 1.10.0 is newer than 1.9.0. */
+export function isOlder(a, b) {
+  const [left, right] = [a, b].map((version) => version.split('.').map(Number));
+  const i = left.findIndex((number, index) => number !== right[index]); // the first number that differs
+  return i !== -1 && left[i] < right[i];
+}
+
+/**
+ * Read our note on a version: which bot it is, and which shared code it was installed with.
+ * Returns null for the cleanup program, and for anything that we didn't upload.
+ */
+function readTag(version) {
+  const parts = version?.annotations?.['workers/tag']?.split(' ') ?? [];
+  return parts.length === 3 ? { id: parts[0], version: parts[1], shared: parts[2] } : null;
+}
+
+/** Read a connection that isn't secret, such as the bot's username. */
+const readConnection = (version, name) => version?.bindings?.find((binding) => binding.name === name)?.text;
+
+/**
+ * @typedef {{ description: object, files: Record<string, string> }} Bot
+ *   bot.json as an object, and the bot's code: path -> text, for example { 'tgcloud/handlers/message.js': '…' }
+ */
+
+/**
+ * @param {object} options
+ * @param {string} options.cloudflareToken
+ * @param {{ modules: Record<string, string>, cleanup: string }} options.shared the shared code (path -> text)
+ *   and the text of cleanup-program.js. They are texts because a phone has no folders to read them from
+ * @param {typeof fetch} [options.send] makes web requests; tests change it
+ * @param {(ms: number) => Promise<void>} [options.pause] waits; tests change it
+ * @param {number} [options.linkSeconds] how long owner links work; tests change it
+ * @param {(step: string) => void} [options.onStep] is told which step is done, so that the app can show progress:
+ *   'telegram-checked', 'database', 'program', 'uploaded', 'address', 'connected', 'disconnected', 'deleted'
+ */
+export function createInstaller({
+  cloudflareToken, shared, send = fetch, linkSeconds = LINK_SECONDS, onStep = () => {},
+  pause = (ms) => new Promise((done) => { setTimeout(done, ms); }),
+}) {
+  const cloudflare = createCloudflare(cloudflareToken, send);
+
+  // --- Small pieces that several functions need -------------------------------------------------
+
+  /** Stop if a description breaks the contract, for example because the bot needs a newer app. */
+  function mustFollowContract({ description, files }) {
+    const problems = checkDescription(description);
+    if (!files['tgcloud/handlers/message.js']) problems.push('tgcloud/handlers/message.js: this file is missing or empty');
+    if (problems.length) throw new InstallerError('bad-bot', problems.join('\n'));
+  }
+
+  /** Stop if the account already runs a newer version. Its data may be in a form that the older one can't read. */
+  function mustNotBeOlder(description, running) {
+    const installed = readTag(running)?.version;
+    if (installed && isOlder(description.version, installed)) {
+      throw new InstallerError('older-version', `Version ${installed} is installed, which is newer than ${description.version}.`);
+    }
+  }
+
+  /**
+   * Ask a public address again and again until the answer is the expected one. A new address or version needs a
+   * moment before it works everywhere.
+   *
+   * @param {string} url
+   * @param {object} options what to send
+   * @param {(status: number, body: string) => boolean} isReady
+   * @param {number} limitMs give up after this long
+   * @returns {Promise<{ ready: boolean, body: string }>}
+   */
+  async function askUntil(url, options, isReady, limitMs) {
+    let body = '';
+    for (let waited = 0; waited < limitMs; waited += 1000) {
+      try {
+        // Cloudflare blocks some programs that don't say who they are, so we send a name.
+        const response = await send(url, { ...options, headers: { ...options.headers, 'User-Agent': 'OpenTgBots/1.0' } });
+        body = await response.text();
+        if (isReady(response.status, body)) return { ready: true, body };
+      } catch {
+        // The address may not exist yet, or its certificate isn't ready. Both are normal at first.
+      }
+      await pause(1000);
+    }
+    return { ready: false, body };
+  }
+
+  /** Upload a bot. Turns Cloudflare's complaints about the bot's code into a clearer error. */
+  async function upload(bot, bindings) {
+    try {
+      await cloudflare.uploadVersion(nameOf(bot.description.id), {
+        start: START,
+        modules: packageBot(bot, shared.modules),
+        bindings,
+        tag: `${labelOf(bot.description)} ${await sharedVersion(shared.modules)}`,
+      });
+    } catch (error) {
+      // Cloudflare starts the code once before accepting it. 10021 means that this failed.
+      if (!error.numbers?.includes(10021)) throw error;
+      throw new InstallerError('bad-bot', `Cloudflare can't run this bot. ${error.message}`);
+    }
+    onStep('uploaded');
+  }
+
+  // --- The answers to setup questions -------------------------------------------------------------
+
+  /** Which questions already have an answer in the bot's database? Returns their ids. */
+  async function answeredIds(database) {
+    if (!database) return [];
+    // An interrupted install may have left a database without tables.
+    await cloudflare.sql(database, TABLES);
+    const { results } = await cloudflare.sql(database, 'SELECT key FROM otb_kv WHERE key LIKE \'setup:%\'');
+    return results.map((row) => row.key.slice('setup:'.length));
+  }
+
+  /**
+   * Which setup questions must the person still answer? For a new bot, that is all of them. For an update, it is
+   * only the ones that the installed version didn't have.
+   *
+   * @param {object} description bot.json as an object
+   */
+  async function openQuestions(description) {
+    if (description.setup.length === 0) return [];
+    const answered = await answeredIds(await cloudflare.findDatabase(nameOf(description.id)));
+    return description.setup.filter((question) => !answered.includes(question.id));
+  }
+
+  /** Stop if an answer is missing, doesn't fit its question or belongs to no question. Changes nothing. */
+  async function checkAnswers(description, answers) {
+    for (const [id, answer] of Object.entries(answers)) {
+      const question = description.setup.find((one) => one.id === id);
+      if (!question) throw new InstallerError('answers', `This bot has no setup question "${id}".`);
+      if (!ANSWER_FITS[question.type](answer, question)) {
+        throw new InstallerError('answers', `This answer doesn't fit the question "${question.label}"`);
+      }
+    }
+    // Defaults aren't filled in here. The person should see them first, so that is the caller's job.
+    const missing = (await openQuestions(description)).filter((question) => !Object.hasOwn(answers, question.id));
+    if (missing.length) {
+      throw new InstallerError('answers', `Please answer first: ${missing.map((question) => question.label).join(' ')}`);
+    }
+  }
+
+  /** Save the answers where the bot finds them: in its key-value storage, as JSON, without an expiry time. */
+  async function saveAnswers(database, answers) {
+    for (const [id, answer] of Object.entries(answers)) {
+      await cloudflare.sql(database, `INSERT INTO otb_kv (key, value) VALUES (?1, ?2)
+        ON CONFLICT (key) DO UPDATE SET value = excluded.value, expires_at = NULL`, [`setup:${id}`, JSON.stringify(answer)]);
+    }
+  }
+
+  // --- The owner link ---------------------------------------------------------------------------------
+
+  /** Make a new owner link. The one before stops working. Returns null if the bot already has an owner. */
+  async function makeLink(database, username) {
+    const code = newOwnerCode();
+    const expires = Math.floor(Date.now() / 1000) + linkSeconds;
+    // The database gets only the fingerprint. The code itself is in the link and nowhere else.
+    const { meta } = await cloudflare.sql(database, SAVE_CODE, [await fingerprint(code), expires]);
+    // SAVE_CODE changes nothing once somebody owns the bot.
+    return meta.changes === 1 ? ownerLink(username, code) : null;
+  }
+
+  /**
+   * Make a new owner link for an installed bot, for example because the first one has expired.
+   * @returns {Promise<string | null>} null if the bot already has an owner
+   */
+  async function newLink(id) {
+    const { database, running } = await mustBeInstalled(id);
+    return makeLink(database, readConnection(running, 'BOT_USERNAME'));
+  }
+
+  // --- Install ------------------------------------------------------------------------------------------
+
+  /** Find an installed bot, or stop. */
+  async function mustBeInstalled(id) {
+    const name = nameOf(id);
+    const program = await cloudflare.findProgram(name);
+    const running = program && await cloudflare.runningVersion(name);
+    const database = await cloudflare.findDatabase(name);
+    // Without our note, the program is empty, or a removal was interrupted after the cleanup program started.
+    if (!readTag(running) || !database) {
+      throw new InstallerError('not-installed', `"${id}" isn't installed in this Cloudflare account, or not completely.`);
+    }
+    return { program, running, database };
+  }
+
+  /**
+   * Install a bot, or finish an install that was interrupted.
+   *
+   * The caller must keep the bot token until this has succeeded, and should forget it afterwards.
+   *
+   * @param {Bot} bot
+   * @param {{ botToken: string, answers?: object, takeOver?: boolean }} options `answers` is question id -> answer.
+   *   `takeOver` connects the Telegram bot even if it is already connected to another program, which then goes silent
+   * @returns {Promise<{ username: string, link: string | null }>} `link` is null if the bot already has an owner
+   */
+  async function install(bot, { botToken, answers = {}, takeOver = false }) {
+    mustFollowContract(bot);
+    const { description } = bot;
+    const name = nameOf(description.id);
+
+    // First everything that can go wrong without changing anything.
+    const telegram = createTelegram(botToken, send);
+    const me = await telegram.getMe();
+    const before = await telegram.getWebhookInfo();
+    const existing = await cloudflare.findProgram(name);
+    // An empty text means that the bot isn't connected yet. Our own address is fine as well, even if no program is
+    // there any more: that happens when a removal couldn't reach Telegram.
+    if (before.url && before.url !== await cloudflare.addressOf(name) && !takeOver) {
+      throw new InstallerError('bot-in-use', `@${me.username} already works for another program. Create a new bot in `
+        + 'BotFather, so that the other one keeps working.');
+    }
+    const running = existing && await cloudflare.runningVersion(name);
+    const installedAs = readTag(running) && readConnection(running, 'BOT_ID');
+    if (installedAs && installedAs !== String(me.id)) {
+      // Replacing it would leave the first Telegram bot connected to a program that refuses its messages.
+      throw new InstallerError('bot-in-use', `${description.name} is already installed with another Telegram bot, `
+        + `@${readConnection(running, 'BOT_USERNAME')}. Remove it first, or use that bot's token.`);
+    }
+    mustNotBeOlder(description, running);
+    await checkAnswers(description, answers);
+    onStep('telegram-checked');
+
+    const database = await cloudflare.ensureDatabase(name);
+    await cloudflare.sql(database, TABLES);
+    await saveAnswers(database, answers);
+    onStep('database');
+
+    await cloudflare.ensurePublicName();
+    const { subdomain: { url } } = await cloudflare.ensureProgram(name);
+    onStep('program');
+
+    // Telegram will send this secret with every message, so the bot can tell Telegram from anyone else.
+    const webhookSecret = randomSecret();
+    await upload(bot, [
+      { type: 'd1', name: 'DB', database_id: database.uuid },
+      // "secret_text" is stored encrypted. Nobody can read it back, not even with the Cloudflare token.
+      { type: 'secret_text', name: 'BOT_TOKEN', text: botToken },
+      { type: 'secret_text', name: 'WEBHOOK_SECRET', text: webhookSecret },
+      // Not secret. A new owner link needs the username, and by then nobody has the bot token any more.
+      { type: 'plain_text', name: 'BOT_ID', text: String(me.id) },
+      { type: 'plain_text', name: 'BOT_USERNAME', text: me.username },
+    ]);
+
+    // Telegram slows down on an address that fails, so it hears of the address only once it works. We send an
+    // empty update, as Telegram would. The right answer proves that this version, with this secret, is live.
+    const { ready } = await askUntil(url, {
+      method: 'POST',
+      headers: { 'X-Telegram-Bot-Api-Secret-Token': webhookSecret },
+      body: JSON.stringify({ update_id: 0 }),
+    }, (status, body) => status === 200 && body === 'ignored', ADDRESS_MS);
+    if (!ready) {
+      throw new InstallerError('not-ready', 'The bot\'s address doesn\'t work yet. Wait a few minutes, then install again.');
+    }
+    onStep('address');
+
+    await telegram.setWebhook({
+      url,
+      secret_token: webhookSecret,
+      // Every kind of update in the contract, even if this bot doesn't handle all of them. Only the bot token can
+      // change this list, and an update of the bot, which may handle more, no longer has the token.
+      allowed_updates: UPDATE_TYPES,
+      // Forget messages from before this bot existed. If it was already here and connected, this install is only a
+      // repetition, and the waiting messages are real ones: keep them.
+      drop_pending_updates: !existing || before.url !== url,
+    });
+    // Ask Telegram instead of assuming: after this, the app forgets the bot token.
+    if ((await telegram.getWebhookInfo()).url !== url) {
+      throw new InstallerError('telegram', 'Telegram didn\'t save the bot\'s address. Please install again.');
+    }
+    onStep('connected');
+    return { username: me.username, link: await makeLink(database, me.username) };
+  }
+
+  // --- Update ---------------------------------------------------------------------------------------------
+
+  /**
+   * Replace an installed bot by a newer version. The bot token, the owner and all data stay as they are.
+   *
+   * If Cloudflare refuses the new code, the old version goes on working.
+   *
+   * @param {Bot} bot
+   * @param {{ answers?: object }} [options] answers to the questions that are new, see openQuestions
+   * @returns {Promise<{ from: string, to: string }>} the two versions
+   */
+  async function update(bot, { answers = {} } = {}) {
+    mustFollowContract(bot);
+    const { description } = bot;
+    const { program, running, database } = await mustBeInstalled(description.id);
+    mustNotBeOlder(description, running);
+    await checkAnswers(description, answers);
+
+    // The new shared code may need tables that the old one didn't have.
+    await cloudflare.sql(database, TABLES);
+    await saveAnswers(database, answers);
+    onStep('database');
+
+    await upload(bot, CONNECTIONS.map((connection) => ({ type: 'inherit', name: connection })));
+    const { ready } = await askUntil(program.subdomain.url, {},
+      (status, body) => body === `OpenTgBots: ${labelOf(description)}`, ADDRESS_MS);
+    if (!ready) throw new InstallerError('not-ready', 'The new version doesn\'t answer yet. Look again in a few minutes.');
+    onStep('address');
+    return { from: readTag(running).version, to: description.version };
+  }
+
+  // --- Check code -------------------------------------------------------------------------------------------
+
+  /**
+   * Compare the code that is running with the published code.
+   *
+   * @param {Bot} bot the published code
+   * @returns {Promise<{ same: boolean, version: string, otherShared: boolean, differences: object[] }>}
+   *   `version` is the installed version. `otherShared` means that the bot was installed with another edition of
+   *   OpenTgBots, so differences in the shared code (the files under otb/) are expected. Update the bot, then
+   *   check again
+   */
+  async function check(bot) {
+    mustFollowContract(bot);
+    await mustBeInstalled(bot.description.id);
+    const running = await cloudflare.runningVersion(nameOf(bot.description.id), true);
+    const found = differences(packageBot(bot, shared.modules), running.modules);
+    // The right files are worth nothing if Cloudflare starts with another one.
+    if (running.main_module !== START) found.push({ file: START, problem: 'changed' });
+    const { version, shared: installedShared } = readTag(running);
+    return {
+      same: found.length === 0,
+      version,
+      // The note could be false, but then `same` is false as well. It only helps to explain a difference.
+      otherShared: installedShared !== await sharedVersion(shared.modules),
+      differences: found,
+    };
+  }
+
+  // --- Remove -------------------------------------------------------------------------------------------------
+
+  /**
+   * Replace the bot by the cleanup program, and let that disconnect the bot from Telegram.
+   * @returns {Promise<{ telegram: 'disconnected' | 'failed', reason?: string }>}
+   */
+  async function disconnect(name, url) {
+    const cleanupCode = randomSecret();
+    try {
+      await cloudflare.uploadVersion(name, {
+        start: 'cleanup.js',
+        modules: { 'cleanup.js': shared.cleanup },
+        bindings: [{ type: 'inherit', name: 'BOT_TOKEN' }, { type: 'secret_text', name: 'CLEANUP_CODE', text: cleanupCode }],
+        tag: CLEANUP,
+      });
+    } catch (error) {
+      // Without internet or with a wrong token, nothing else would work either, so the person should try again.
+      // Any other refusal must not stop the removal.
+      if (error.code !== 'cloudflare') throw error;
+      return { telegram: 'failed', reason: error.message };
+    }
+    // For a moment, the old bot may still answer at this address. It refuses our call, so we ask again.
+    const { ready, body } = await askUntil(url, { method: 'POST', headers: { 'X-Cleanup-Code': cleanupCode } },
+      (status, text) => status === 200 && text.startsWith('{'), CLEANUP_MS);
+    if (!ready) return { telegram: 'failed', reason: 'the cleanup program didn\'t answer' };
+    const { disconnected, reason } = JSON.parse(body);
+    return disconnected ? { telegram: 'disconnected' } : { telegram: 'failed', reason };
+  }
+
+  /**
+   * Disconnect a bot from Telegram and delete its program and all its data. This can't be undone.
+   *
+   * It also works for a bot that is broken or only half installed, and it never needs the bot token.
+   *
+   * @returns {Promise<{ telegram: 'disconnected' | 'failed' | 'nothing', reason?: string }>} 'failed' means that
+   *   everything was deleted, but Telegram still has the old address, for example because the token was revoked.
+   *   'nothing' means that there was no program left to disconnect
+   */
+  async function remove(id) {
+    const name = nameOf(id);
+    const program = await cloudflare.findProgram(name);
+    if (!program && !(await cloudflare.findDatabase(name))) {
+      throw new InstallerError('not-installed', `"${id}" isn't installed in this Cloudflare account.`);
+    }
+    // A program without any version comes from an install that stopped early. Telegram never heard of it.
+    const result = program && await cloudflare.runningVersion(name)
+      ? await disconnect(name, program.subdomain.url) : { telegram: 'nothing' };
+    onStep('disconnected');
+    // The program goes first. If the removal stops in between, no bot is left running without its database.
+    await cloudflare.removeProgram(name);
+    await cloudflare.removeDatabase(name);
+    onStep('deleted');
+    return result;
+  }
+
+  // --- List ----------------------------------------------------------------------------------------------------
+
+  /**
+   * Find all our bots in this account, for example from a new phone.
+   * @returns {Promise<{ id: string, version: string | null }[]>} `version` is null for something half installed or
+   *   half removed. Installing or removing it again repairs that
+   */
+  async function list() {
+    const { programs, databases } = await cloudflare.listOurs();
+    const bots = [];
+    for (const name of [...new Set([...programs, ...databases])].sort()) {
+      const complete = programs.includes(name) && databases.includes(name);
+      const tag = complete ? readTag(await cloudflare.runningVersion(name)) : null;
+      bots.push({ id: name.slice(PREFIX.length), version: tag?.version ?? null });
+    }
+    return bots;
+  }
+
+  return { install, update, check, remove, newLink, openQuestions, list };
+}

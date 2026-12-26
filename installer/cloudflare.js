@@ -1,0 +1,279 @@
+/**
+ * All calls to Cloudflare. They live in this one file, so that a change on their side is fixed in one place.
+ *
+ * Cloudflare calls a program a "Worker" and its database "D1". Each upload of a program's code is a "version",
+ * and a "deployment" says which version runs.
+ *
+ * References:
+ *   https://developers.cloudflare.com/api/resources/workers/subresources/beta/subresources/workers/
+ *   https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/deployments/
+ *   https://developers.cloudflare.com/api/resources/workers/subresources/subdomains/
+ *   https://developers.cloudflare.com/api/resources/d1/subresources/database/
+ */
+
+import { InstallerError } from './errors.js';
+import { toBase64 } from './package.js';
+
+const API = 'https://api.cloudflare.com/client/v4';
+
+/**
+ * Every program and database we make has a name that starts like this. It is how we find our own things again
+ * after an interrupted install, and how we avoid touching anything else in the account.
+ */
+export const PREFIX = 'otb-';
+
+/**
+ * The version of Cloudflare's runtime that the bots are written for. Cloudflare keeps old behaviour working for
+ * programs with an old date, so this must be a fixed date and not "today".
+ */
+const RUNTIME_DATE = '2026-12-01';
+
+/** Entries per page when asking for a list of programs: the most that Cloudflare allows. */
+const PAGE = 100;
+
+/** Cloudflare's error numbers for "this token is wrong", which don't always come with status 401 or 403. */
+const TOKEN_ERRORS = [6003, 9109, 10000];
+/** Status 403 also means "you have too many programs". That has nothing to do with the token. */
+const TOO_MANY_PROGRAMS = 10037;
+
+/** An error answer from Cloudflare. It keeps the status and the error numbers, so callers can react to them. */
+export class CloudflareError extends InstallerError {
+  /**
+   * @param {string} call which call failed, for example "PUT /workers/subdomain". Never with the account number
+   * @param {number} status the HTTP status, for example 403
+   * @param {{ code: number, message: string }[]} errors Cloudflare's own list of errors
+   */
+  constructor(call, status, errors) {
+    const numbers = errors.map((error) => error.code);
+    const badToken = !numbers.includes(TOO_MANY_PROGRAMS)
+      && ([401, 403].includes(status) || numbers.some((number) => TOKEN_ERRORS.includes(number)));
+    super(badToken ? 'cloudflare-token' : 'cloudflare', badToken
+      ? 'Cloudflare doesn\'t accept this token, or the token lacks a permission. Create a new one with the link.'
+      : `Cloudflare refused ${call} with status ${status}: `
+        + `${errors.map((error) => `${error.message} (${error.code})`).join('; ') || 'no details given'}`);
+    this.status = status;
+    this.numbers = numbers;
+  }
+}
+
+/** Refuse to change anything that isn't ours. Called before every change. */
+function mustBeOurs(name) {
+  if (!name.startsWith(PREFIX)) throw new Error(`"${name}" doesn't start with ${PREFIX}, so it isn't ours`);
+}
+
+/** Return the result of some work, or null if Cloudflare answers "not found". */
+async function orNull(work) {
+  try {
+    return await work;
+  } catch (error) {
+    if (error.status === 404) return null;
+    throw error;
+  }
+}
+
+/**
+ * @param {string} token the Cloudflare token
+ * @param {typeof fetch} send makes web requests
+ */
+export function createCloudflare(token, send) {
+  // The token travels in a header, where a line break or an accented letter would cause a confusing error.
+  if (!/^[\x21-\x7e]+$/.test(token)) {
+    throw new InstallerError('cloudflare-token', 'This doesn\'t look like a Cloudflare token. Copy it again.');
+  }
+
+  /** Make one call and return the `result` part of the answer. */
+  async function request(method, path, body, shownPath = path) {
+    let response;
+    try {
+      response = await send(API + path, {
+        method,
+        // "Bearer" means: whoever carries this token may act. That's why it must stay secret.
+        headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+        body: body ? JSON.stringify(body) : undefined,
+      });
+    } catch {
+      throw new InstallerError('offline', 'Cloudflare could not be reached. Check your internet connection and try again.');
+    }
+    // Every answer has the same shape: { success, result, errors, messages }. If something in between answers
+    // with a web page instead, reading it as JSON fails, and we go on with an empty answer.
+    const answer = await response.json().catch(() => ({}));
+    if (!response.ok || answer.success !== true) {
+      throw new CloudflareError(`${method} ${shownPath}`, response.status, answer.errors ?? []);
+    }
+    return answer.result;
+  }
+
+  let account; // the account number, once we know it
+
+  /** Find the account number, so that nobody has to look it up. Our token link makes a token for one account. */
+  async function findAccount() {
+    const accounts = await request('GET', '/accounts');
+    if (accounts.length !== 1) {
+      throw new InstallerError('cloudflare-token', `This token should open exactly one Cloudflare account, but it `
+        + `opens ${accounts.length}. Create a new one with the link.`);
+    }
+    return accounts[0].id;
+  }
+
+  /** Make a call inside the account. */
+  async function call(method, path, body) {
+    account ??= await findAccount();
+    return request(method, `/accounts/${account}${path}`, body, path);
+  }
+
+  // --- The account's public name ---------------------------------------------------------
+
+  /** Read the account's public name. A new account has none; Cloudflare then answers "not found". */
+  const publicName = async () => (await orNull(call('GET', '/workers/subdomain')))?.subdomain ?? null;
+
+  /**
+   * The public address that a program has, or would have if it existed. Null if the account has no name yet.
+   * Changes nothing.
+   */
+  async function addressOf(name) {
+    const accountName = await publicName();
+    return accountName && `https://${name}.${accountName}.workers.dev`;
+  }
+
+  /**
+   * Make sure that the account has a name for its public addresses. Every program then lives at
+   * <program>.<name>.workers.dev. The name stays when a bot is removed.
+   */
+  async function ensurePublicName() {
+    if (await publicName()) return;
+    for (let attempt = 1; ; attempt += 1) {
+      // Anyone who sees a bot's address sees this name, so it is random and says nothing about the person.
+      const random = [...crypto.getRandomValues(new Uint8Array(4))].map((byte) => byte.toString(16).padStart(2, '0'));
+      try {
+        await call('PUT', '/workers/subdomain', { subdomain: PREFIX + random.join('') });
+        return;
+      } catch (error) {
+        // The name may already belong to somebody else. That is very unlikely, and three times in a row it
+        // must be something else.
+        if (error.code !== 'cloudflare' || attempt === 3) throw error;
+      }
+    }
+  }
+
+  // --- Programs ----------------------------------------------------------------------------
+
+  /** Find a program by name, or return null. */
+  const findProgram = (name) => orNull(call('GET', `/workers/workers/${name}`));
+
+  /** Make an empty program with a public address, or return the one that is already there. */
+  async function ensureProgram(name) {
+    mustBeOurs(name);
+    return (await findProgram(name)) ?? call('POST', '/workers/workers', {
+      name,
+      subdomain: {
+        enabled: true, // a public address, so that Telegram can reach the bot
+        // Without this, every old version would get its own public address, connected to the real database.
+        previews_enabled: false,
+      },
+      // Cloudflare can keep a log of every request. Requests contain people's messages, so it stays off.
+      observability: { enabled: false },
+    });
+  }
+
+  /**
+   * Upload code as a new version and send all traffic to it.
+   *
+   * @param {string} name the program
+   * @param {{ start: string, modules: Record<string, string>, bindings: object[], tag: string }} version
+   *   `start` is the module that runs first. `bindings` are the connections: the database, the secrets, or
+   *   "inherit" to take over the ones of the version before. `tag` is a note for ourselves, up to 100 bytes
+   */
+  async function uploadVersion(name, { start, modules, bindings, tag }) {
+    mustBeOurs(name);
+    return call('POST', `/workers/workers/${name}/versions?deploy=true`, {
+      main_module: start,
+      compatibility_date: RUNTIME_DATE,
+      bindings,
+      annotations: { 'workers/tag': tag },
+      modules: Object.entries(modules).map(([moduleName, text]) => ({
+        name: moduleName,
+        content_type: 'application/javascript+module',
+        content_base64: toBase64(text),
+      })),
+    });
+  }
+
+  /**
+   * Read the version that is running, or return null if the program has never had one.
+   * @param {boolean} [withCode] also return the code
+   */
+  async function runningVersion(name, withCode = false) {
+    // The version uploaded last isn't always the running one, so we ask which one gets the traffic. The newest
+    // deployment comes first in the list, and only that one counts.
+    const answer = await orNull(call('GET', `/workers/scripts/${name}/deployments`));
+    const versions = answer?.deployments?.[0]?.versions ?? [];
+    if (versions.length === 0) return null;
+    if (versions.length > 1) {
+      throw new InstallerError('cloudflare', 'Two versions of this program are running at once. OpenTgBots never does '
+        + 'that, so somebody changed it by hand.');
+    }
+    return call('GET', `/workers/workers/${name}/versions/${versions[0].version_id}${withCode ? '?include=modules' : ''}`);
+  }
+
+  /** Delete a program with all its versions. Fine if it's already gone. */
+  async function removeProgram(name) {
+    mustBeOurs(name);
+    await orNull(call('DELETE', `/workers/workers/${name}`));
+  }
+
+  // --- Databases -----------------------------------------------------------------------------
+
+  /** Find a database by its exact name, or return null. */
+  async function findDatabase(name) {
+    // Cloudflare's `name` filter is a search and may return similar names, so we compare exactly.
+    const found = await call('GET', `/d1/database?per_page=1000&name=${encodeURIComponent(name)}`);
+    return found.find((database) => database.name === name) ?? null;
+  }
+
+  /** Make a database, or return the one that is already there. */
+  async function ensureDatabase(name) {
+    mustBeOurs(name);
+    return (await findDatabase(name)) ?? call('POST', '/d1/database', { name });
+  }
+
+  /**
+   * Run SQL in a database. Values go in `values`, never inside the SQL text, so that a value can't be mistaken
+   * for a command.
+   *
+   * @returns {Promise<{ results: object[], meta: { changes: number } }>}
+   */
+  async function sql(database, statement, values = []) {
+    const [answer] = await call('POST', `/d1/database/${database.uuid}/query`, {
+      sql: statement,
+      params: values.map(String), // this call accepts only texts
+    });
+    return answer;
+  }
+
+  /** Delete a database and everything in it. Fine if it's already gone. */
+  async function removeDatabase(name) {
+    mustBeOurs(name);
+    const database = await findDatabase(name);
+    if (database) await orNull(call('DELETE', `/d1/database/${database.uuid}`));
+  }
+
+  // --- Everything that is ours -----------------------------------------------------------------
+
+  /** The names of all programs and databases that carry our prefix. */
+  async function listOurs() {
+    const programs = [];
+    for (let page = 1; ; page += 1) {
+      const some = await call('GET', `/workers/workers?per_page=${PAGE}&page=${page}`);
+      programs.push(...some);
+      if (some.length < PAGE) break; // the last page isn't full
+    }
+    const databases = await call('GET', '/d1/database?per_page=1000');
+    const ours = (things) => things.map((thing) => thing.name).filter((name) => name.startsWith(PREFIX));
+    return { programs: ours(programs), databases: ours(databases) };
+  }
+
+  return {
+    addressOf, ensurePublicName, findProgram, ensureProgram, uploadVersion, runningVersion, removeProgram,
+    findDatabase, ensureDatabase, sql, removeDatabase, listOurs,
+  };
+}
