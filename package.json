@@ -1,0 +1,12 @@
+{
+  "name": "opentgbots-app",
+  "private": true,
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "engines": { "node": ">=22.15" },
+  "scripts": {
+    "test": "node --experimental-vm-modules --disable-warning=ExperimentalWarning --test \"tests/*.test.mjs\"",
+    "test:cloudflare": "node tests/live/cloudflare.mjs",
+    "check-bot": "node shared/contract/check.mjs"
+  }
+}

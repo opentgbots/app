@@ -1,0 +1,156 @@
+/** Tests for `api`, `sdk` and the start file, which connects Telegram, the access check and the bot. */
+
+import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
+import { beforeEach, mock, test } from 'node:test';
+import { fingerprint, newOwnerCode } from '../shared/access/access.js';
+import { ACCESS_TABLE, SAVE_CODE } from '../shared/access/d1-store.js';
+import { BotApiError, createApi } from '../shared/adapter/api.js';
+import { REPLIES, createStart } from '../shared/adapter/start.js';
+import { SDK_NAMES } from '../shared/contract/bot-json.js';
+import { fakeD1 } from './helpers/fake-d1.mjs';
+
+const TOKEN = '1:invented';
+const SECRET = 'webhook-secret';
+let env; // what Cloudflare gives a program
+let sent; // every call to Telegram that the code under test made
+let telegramAnswers; // what our stand-in for Telegram says
+
+/** Plays Telegram: remembers the call and gives the prepared answer. */
+const send = async (url, options) => {
+  sent.push({ url, method: url.split('/').at(-1), parameters: JSON.parse(options.body) });
+  return telegramAnswers();
+};
+const texts = () => sent.map((call) => call.parameters.text);
+
+beforeEach(() => {
+  env = { DB: fakeD1(), BOT_TOKEN: TOKEN, WEBHOOK_SECRET: SECRET };
+  env.DB.exec(ACCESS_TABLE);
+  sent = [];
+  telegramAnswers = () => Response.json({ ok: true, result: { message_id: 1 } });
+  mock.method(console, 'error', () => {}); // the tests cause errors on purpose; keep the output readable
+});
+
+const api = () => createApi(() => TOKEN, send);
+
+test('api passes the parameters on and returns only the result', async () => {
+  assert.deepEqual(await api().sendMessage({ chat_id: 5, text: 'hi' }), { message_id: 1 });
+  assert.deepEqual(sent, [{ url: `https://api.telegram.org/bot${TOKEN}/sendMessage`, method: 'sendMessage', parameters: { chat_id: 5, text: 'hi' } }]);
+  await api().getMe();
+  assert.deepEqual(sent[1].parameters, {});
+});
+
+test('a refusal by Telegram becomes a BotApiError with all details', async () => {
+  telegramAnswers = () => Response.json({ ok: false, error_code: 429, description: 'Too Many Requests', parameters: { retry_after: 5 } });
+  await assert.rejects(api().sendMessage({}), (error) => {
+    assert.ok(error instanceof BotApiError);
+    assert.deepEqual([error.code, error.description, error.method, error.parameters.retry_after], [429, 'Too Many Requests', 'sendMessage', 5]);
+    return true;
+  });
+});
+
+test('no error ever contains the bot token', async () => {
+  const failures = [
+    () => { throw new Error(`can't connect to https://api.telegram.org/bot${TOKEN}/x`); },
+    () => new Response('<html>'), // a web page instead of an answer
+    () => Response.json({ ok: false, error_code: 401, description: 'Unauthorized' }),
+  ];
+  for (const failure of failures) {
+    telegramAnswers = failure;
+    await assert.rejects(api().getMe(), (error) => {
+      assert.ok(!`${error.stack} ${JSON.stringify(error)} ${error.cause}`.includes(TOKEN));
+      return true;
+    });
+  }
+});
+
+test('a bot can\'t disconnect itself', async () => {
+  for (const method of ['setWebhook', 'deleteWebhook', 'DELETEWEBHOOK', 'getUpdates', 'logOut', 'close', 'getFileContent']) {
+    await assert.rejects(api()[method]());
+  }
+  assert.deepEqual(sent, []);
+  assert.equal((await Promise.resolve(api())).then, undefined); // `await api` must not hang or call Telegram
+});
+
+/** Send the program an update, as Telegram would. */
+const deliver = (program, update, secret = SECRET) => program.fetch(new Request('https://bot.example', {
+  method: 'POST', headers: secret === null ? {} : { 'X-Telegram-Bot-Api-Secret-Token': secret }, body: JSON.stringify(update),
+}), env);
+const message = (person, text) => ({ update_id: 1, message: { text, from: { id: person }, chat: { id: person, type: 'private' } } });
+/** Make person 1 the owner. */
+async function claim(program) {
+  const code = newOwnerCode();
+  await env.DB.prepare(SAVE_CODE).bind(await fingerprint(code), Date.now() / 1000 + 600).run();
+  return deliver(program, message(1, `/start ${code}`));
+}
+
+test('only the owner reaches the bot', async () => {
+  const seen = [];
+  const program = createStart({ message: (m, ctx) => { seen.push([m.text, ctx.update.update_id]); } }, 'test 1.0.0', send);
+  assert.equal(await (await deliver(program, message(2, 'hello'))).text(), 'stranger');
+  assert.deepEqual(texts(), [REPLIES.stranger]);
+  assert.equal(await (await claim(program)).text(), 'claimed');
+  await deliver(program, message(1, 'hello'));
+  await deliver(program, message(2, 'hello'));
+  // The new owner's link arrives as a plain /start, so that the bot can greet them.
+  assert.deepEqual(seen, [['/start', 1], ['hello', 1]]);
+});
+
+test('requests that aren\'t from Telegram are refused', async () => {
+  const program = createStart({ message: assert.fail }, 'test 1.0.0', send);
+  for (const secret of ['wrong', '', null]) assert.equal((await deliver(program, message(1, 'x'), secret)).status, 403);
+  // Even a broken install, without any secret, must not let anyone in.
+  for (const missing of [undefined, '']) {
+    env.WEBHOOK_SECRET = missing;
+    for (const secret of ['', 'undefined', null]) assert.equal((await deliver(program, message(1, 'x'), secret)).status, 403);
+  }
+  assert.deepEqual(sent, []);
+});
+
+test('a visitor sees which version is running', async () => {
+  const program = createStart({}, 'test 1.0.0', send);
+  assert.equal(await (await program.fetch(new Request('https://bot.example'), env)).text(), 'OpenTgBots: test 1.0.0');
+});
+
+test('if the bot fails, the owner is told and Telegram doesn\'t send the message again', async () => {
+  const program = createStart({
+    message: async (m) => { if (m.text !== '/start') throw new Error('a mistake in the bot'); },
+    callback_query: () => { throw new Error('another one'); },
+  }, 'test 1.0.0', send);
+  await claim(program);
+  assert.equal((await deliver(program, message(1, 'x'))).status, 200);
+  await deliver(program, { callback_query: { from: { id: 1 }, message: { chat: { id: 1, type: 'private' } } } });
+  assert.deepEqual(texts(), [REPLIES.failed, REPLIES.failed]);
+  assert.equal(sent[1].parameters.chat_id, 1);
+  // The same when not even that message can be sent.
+  telegramAnswers = () => { throw new Error('offline'); };
+  assert.equal((await deliver(program, message(1, 'x'))).status, 200);
+  assert.equal((await deliver(program, message(2, 'x'))).status, 200);
+});
+
+test('if the database fails before the bot runs, Telegram should try again', async () => {
+  env.DB = fakeD1(); // without tables
+  await assert.rejects(deliver(createStart({ message: assert.fail }, 'test 1.0.0', send), message(1, 'x')));
+});
+
+test('updates the bot has no function for are dropped quietly', async () => {
+  const program = createStart({ message: () => {} }, 'test 1.0.0', send);
+  await claim(program);
+  assert.equal((await deliver(program, { edited_message: message(1, 'x').message })).status, 200);
+  assert.deepEqual(sent, []);
+});
+
+test('a bot can\'t reach the internet directly', async () => {
+  // Importing start.js above was enough to switch it off.
+  await assert.rejects(fetch('https://example.com'), /tried to contact a website/);
+});
+
+test('sdk has exactly the names that the contract promises', async () => {
+  // 'cloudflare:workers' exists only on Cloudflare. This hook gives Node a small replacement for it.
+  registerHooks({
+    resolve: (name, context, next) => (name === 'cloudflare:workers'
+      ? { url: 'data:text/javascript,export const env = {}', shortCircuit: true } : next(name, context)),
+  });
+  const sdk = await import('../shared/adapter/sdk.js');
+  assert.deepEqual(Object.keys(sdk).sort(), [...SDK_NAMES].sort());
+});

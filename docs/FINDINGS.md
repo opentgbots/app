@@ -108,3 +108,18 @@ an account whose Workers pages were never opened.
 7. `node experiments/exp4-check-code.mjs v1`
 8. `node experiments/exp1b-bot.mjs update`, then `node experiments/exp4-check-code.mjs v2`, and write to the bot.
 9. `node experiments/exp1b-bot.mjs remove`
+
+## Session 2: the shared parts on Cloudflare (26 December 2026)
+
+`npm run test:cloudflare` installs a small bot with an invented bot token in the test account, plays Telegram, and
+removes everything again. The adapter, the access check and the owner link behaved as in the local tests.
+
+- **Forwarding files work with the whole adapter.** One extra file next to the handlers was enough, and the bot's own
+  file was uploaded unchanged.
+- **A bot's direct way to the internet can be closed.** The adapter replaces the global `fetch` before the bot's code is
+  loaded. Calls to Telegram and to the database go on working. This stops mistakes, not a dishonest bot.
+- **Numbers stay exact.** Amounts travel to the database as text and are turned into whole numbers there. Counting works
+  beyond 2^53, and people with the largest possible Telegram numbers can own a bot.
+- **Nothing is lost when messages arrive together.** Twenty messages at once were counted as twenty, and of ten people
+  opening one owner link at once, exactly one got the bot.
+- Not tested: a real person writing to the real bot. That comes with the installer, in session 3.
