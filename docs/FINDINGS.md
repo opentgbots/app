@@ -187,12 +187,42 @@ sign-up and the form.
 
 ### Could the token step disappear?
 
-Perhaps. This comes from Cloudflare's documentation only, and we have not tried it. Since June 2026, other people's apps can
-ask for access with [a consent page](https://developers.cloudflare.com/fundamentals/oauth/authorizing-an-application/): the
-person chooses an account and presses "Authorize", and copies nothing. The sign-up at Cloudflare would stay.
+Yes, as experiment 8 below shows. The sign-up at Cloudflare would stay.
 
-- [Phone apps are supported](https://developers.cloudflare.com/fundamentals/oauth/create-an-oauth-client/), without a secret
-  in the app and without a server of ours.
-- Before strangers can use it, we must prove that we own a web domain. Making it public can't be undone.
-- We found nothing about four things that matter: whether the page can lead back into an Android app, whether databases (D1)
-  are covered, how long the access lasts, and whether a new person can sign up on the way.
+## The consent page instead of a copied token: experiment 8 (26 December 2026)
+
+Since June 2026, other people's apps can ask for access with
+[a consent page](https://developers.cloudflare.com/fundamentals/oauth/authorizing-an-application/): the person chooses an
+account and presses "Authorize", and copies nothing. We tried it in the test account with a private test app and a browser on
+a laptop. **It can do everything that the copied token can.**
+
+| Question | Answer |
+| --- | --- |
+| Are both permissions on Cloudflare's list for apps? | **Yes**: `workers-scripts.write` and `d1.write` |
+| Does it work without a password in the app, and without a server of ours? | **Yes** |
+| Does Cloudflare accept return addresses that open an Android app, such as `opentgbots://callback`? | **Yes**, when registering the app. Not yet tried on a phone |
+| Can the app find the account by itself? | **Yes**. It saw exactly one account |
+| Is the access small? | **Yes**. Reading the account's members and tokens was refused |
+| Can the installer work with it? | **Yes**: install, check code, update and remove, with the code of Hello World |
+| How long does the access last? | One hour. The app can then renew it without the person |
+| Can the app give it back ("Forget")? | **Yes**. The access stopped at once |
+
+What we learned:
+
+- **Every renewal brings a new refresh token.** The app must save the new one each time, before it does anything else. We
+  don't know how long an unused one stays valid, so the app must be able to send the person to the consent page again.
+- **"Forget" becomes honest.** Forgetting a copied token leaves it valid at Cloudflare. This access really ends.
+- **Somebody without an account can probably sign up on the way.** The link first shows the sign-in page, which also offers
+  Google, Apple and GitHub. Its "Sign up" link carries our request along. We only looked at this page and didn't finish a
+  sign-up. With a Google account, a new person might need neither a new password nor a token.
+- The addresses for this are not in the pages of the documentation that we read. They are in Cloudflare's own
+  [public description](https://dash.cloudflare.com/.well-known/openid-configuration).
+
+Still open:
+
+- Until an app is public, only members of our own account can use it. To make it public, we must prove that we own a web
+  domain, and it can't be made private again.
+- The whole way on a phone: from the app to the page, through a sign-up, and back into the app.
+
+To repeat it: `node experiments/exp8a-permissions.mjs`, then `node experiments/exp8b-consent.mjs` with `register`,
+`authorize` and `remove`. The second needs one more token, which is explained at its top.
