@@ -2,12 +2,13 @@
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { checkDescription } from '../shared/contract/bot-json.js';
+import { createKv } from '../shared/adapter/kv.js';
+import { SDK_NAMES, UPDATE_TYPES, checkDescription } from '../shared/contract/bot-json.js';
 import { checkBot } from '../shared/contract/check.mjs';
 
 /** A correct description. Each test changes one thing in a copy of it. */
@@ -197,4 +198,18 @@ test('the command prints the problems and ends with an error status', () => {
   } finally {
     rmSync(folder, { recursive: true });
   }
+});
+
+test('CONTRACT.md says the same as the code', () => {
+  const text = readFileSync(new URL('../shared/contract/CONTRACT.md', import.meta.url), 'utf8');
+  /** The table row that starts with this name, or undefined. */
+  const row = (name) => text.split('\n').find((line) => line.startsWith(`| \`${name}\``));
+  for (const name of [...Object.keys(good), ...Object.keys(question), ...SDK_NAMES]) assert.ok(row(name), `no table row for ${name}`);
+  for (const type of UPDATE_TYPES) assert.ok(text.includes(`tgcloud/handlers/${type}.js`), type);
+  // The list of kv functions in the document is exactly the list of functions that exist.
+  const documented = [...row('kv').matchAll(/`(\w+)`/g)].map((match) => match[1]).slice(1);
+  assert.deepEqual(documented, Object.keys(createKv(() => {})));
+  // The example question must be a valid one.
+  const example = JSON.parse(text.match(/```json\n([\s\S]*?)```/)[1]);
+  assert.deepEqual(checkDescription({ ...good, setup: [example] }), []);
 });

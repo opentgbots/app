@@ -32,14 +32,14 @@ usually typing mistakes.
 | Field | Meaning | Rule in version 1 |
 | --- | --- | --- |
 | `contract` | The version of this contract | `1` |
-| `id` | A short name that never changes | 3 to 32 small letters, digits and `-`, starting with a letter |
+| `id` | A short name that never changes | 3 to 32 small letters, digits and `-`. It starts with a letter and doesn't end with `-` |
 | `name` | The name people see | Up to 64 characters |
 | `description` | What the bot does, in one sentence | Up to 200 characters |
-| `version` | The version of the bot | Three numbers, such as `1.0.0` |
+| `version` | The version of the bot | Three numbers, such as `1.0.0`. Raise it with every release |
 | `access` | Who can use it | `["owner"]`. Later: `"people"`, `"group"` |
 | `setup` | Questions the app asks at install | A list, see below. `[]` if there are none |
 | `websites` | Outside addresses the bot contacts | `[]`, because version 1 has no web requests |
-| `stores` | What the bot remembers, one plain sentence each | A list. `[]` if it remembers nothing |
+| `stores` | What the bot remembers, one plain sentence each | A list, each sentence up to 200 characters. `[]` if it remembers nothing |
 | `schedules` | What the bot does by itself, and when | `{}`, because version 1 has no schedules |
 | `reads_all_messages` | Whether it must see every message in a group | `false`, because version 1 has no groups |
 
@@ -54,15 +54,18 @@ says so.
 
 | Field | Rule |
 | --- | --- |
-| `id` | Small letters, digits and `_`, starting with a letter |
-| `label` | The question, as the person reads it |
+| `id` | Up to 32 small letters, digits and `_`, starting with a letter |
+| `label` | The question, as the person reads it. Up to 200 characters |
 | `type` | `text`, `number`, `yes_no` or `choice` |
-| `options` | Only for `choice`: at least two texts |
+| `options` | Only for `choice`: at least two different texts, each up to 100 characters |
 | `default` | An answer of the right type, or `null` if the person must answer |
 | `secret` | `false`. Secret answers, such as passwords, are not possible in version 1 |
 
 The installer saves each answer in the bot's key-value storage before the first message arrives. The bot reads it with
 `await kv.get('setup:currency')`. An answer is a text, a number, or `true`/`false` for `yes_no`.
+
+An update keeps the answers. If the new version has a question with a new `id`, the app asks it before updating. So
+never give an old `id` a new meaning or another `type`; use a new `id` instead.
 
 ## The code
 
@@ -81,8 +84,16 @@ They behave as Telegram describes, with these differences:
 
 - `api` can't upload or download files yet. Sending a file again by its `file_id` works.
 - `api` refuses `setWebhook`, `deleteWebhook`, `getUpdates`, `logOut` and `close`, because they would disconnect the bot.
-- Each file in `handlers/` exports one default function. It receives the message (or the button press), and `ctx.update`
-  as Telegram sent it.
+- `kv` always reads the latest value, so the option `consistent` changes nothing.
+
+Rules for the code itself:
+
+- Each file in `handlers/` exports one default function. It receives the message (or the button press) and a second
+  argument, `ctx`. `ctx.update` is the whole update from Telegram.
+- Use `await` for every call to `api` and `kv`. Work that is still going on when the function ends may be lost.
+- Keep nothing in variables outside the function. They can disappear between two messages; use `kv` instead.
+- Keep the work for one message small. Cloudflare's free plan allows 10 milliseconds of computing, 50 calls to `api` and
+  1,000 calls to `kv`. Waiting for an answer doesn't count as computing.
 - Don't use what only one of the two hosts has: `fetch` without importing it, `setTimeout`, `process`, `Buffer`, `crypto`.
 
 ## What the shared code does for every bot
@@ -92,8 +103,9 @@ They behave as Telegram describes, with these differences:
 - **The owner link is handled for you.** When someone becomes the owner, the bot receives a plain `/start`, so answer
   that with a greeting. The one-time code never reaches the bot. Codes start with `otb-`; other `/start` texts arrive
   unchanged.
-- **Errors are caught.** If a handler fails, the owner reads that something went wrong. The message isn't delivered a
-  second time, because the bot may already have done half of its work.
+- **Errors are caught.** If a handler fails, the owner reads that something went wrong. We don't ask Telegram to
+  send the message again, because the bot may already have done half of its work. There is one exception: if Cloudflare
+  stops a bot that computes for too long, nobody can catch that, and Telegram may send the same message again.
 - **Names that start with `otb_`** in the database belong to the shared code.
 
 ## Versions
