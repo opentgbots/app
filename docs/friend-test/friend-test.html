@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<!--
+  The printed page for the friend test (experiment 6 in the plan): can somebody who never codes make the two accounts'
+  codes on a phone, without help? Side 1 is for that person, side 2 for the one who watches.
+
+  To change it: edit the text here, then print it to friend-test.pdf again. Any browser can do that (Print, Save as PDF,
+  A4), or from a terminal in this folder:
+      google-chrome --headless --no-pdf-header-footer --print-to-pdf=friend-test.pdf friend-test.html
+
+  The squares A to D are QR codes. They are drawings (SVG), so the page needs no internet and no other file. In each of them, one long <path>
+  draws all the black dots. The address inside a square stands in the comment above it. If an address changes, its square
+  must be made again: any QR code maker does it, for example the one in npm's folder "qrcode-terminal".
+  The address of square B must stay the same as the one tokenLink() makes in command/otb.mjs.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>OpenTgBots: friend test</title>
+<style>
+  /* One "sheet" is one side of an A4 page. The margins are inside the sheet, so the screen shows what the printer prints. */
+  @page { size: A4; margin: 0; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 11.5pt/1.36 "Liberation Sans", Arial, sans-serif; color: #000; background: #fff; }
+  .sheet { width: 210mm; height: 297mm; padding: 13mm 16mm; break-after: page; overflow: hidden; }
+  .sheet:last-child { break-after: auto; }
+  h1 { font-size: 20pt; line-height: 1.15; margin: 0 0 2mm; }
+  h2 { font-size: 14pt; margin: 0 0 1.5mm; }
+  p { margin: 0 0 2mm; }
+  ol, ul { margin: 0; padding-left: 6.5mm; }
+  li { margin-bottom: 1.1mm; }
+  /* A part has its steps on the left and its square code on the right. */
+  .part { display: grid; grid-template-columns: 1fr 42mm; gap: 6mm; border-top: 0.5mm solid #000; padding: 3.5mm 0 2.5mm; }
+  .code { text-align: center; font-size: 9.5pt; line-height: 1.25; }
+  .code svg { display: block; margin: 0 auto 1mm; }
+  .box { border: 0.4mm solid #000; border-radius: 2mm; padding: 2.5mm 4mm; margin: 0 0 3.5mm; }
+  .box p:last-child { margin: 0; }
+  /* Side 2 has more text, in a smaller size. */
+  .notes { font-size: 10.5pt; }
+  .notes h2 { font-size: 12.5pt; margin-top: 4mm; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { border: 0.3mm solid #000; padding: 1.5mm 2mm; text-align: left; vertical-align: top; }
+  td { height: 30mm; }
+</style>
+</head>
+<body>
+
+<section class="sheet">
+  <h1>Get two codes with your phone</h1>
+  <p>A Telegram bot is a chat partner that is really a small program. To have your own, you need two secret codes: one
+    from Cloudflare, the company whose computers will run the bot, and one from Telegram. Everything here is free.
+    <b>Never enter a bank card.</b></p>
+  <div class="box">
+    <p><b>Before you start:</b> open the notes app on your phone and make an empty note. Both codes go in there.</p>
+    <p><b>The codes work like passwords.</b> Don’t send them to anyone, and don’t show them to anyone.</p>
+  </div>
+
+  <div class="part">
+    <div>
+      <h2>Part 1: make a Cloudflare account</h2>
+      <ol>
+        <li>Point your phone’s camera at square A and open the link.</li>
+        <li>Sign up with your e-mail address and a new password. Remember the password: you need it again soon.</li>
+        <li>Open your e-mail. Cloudflare has sent you a message: open the link in it. If you don’t see the message, look in
+          the spam folder.</li>
+        <li>If Cloudflare asks other questions or offers you something, skip it. You don’t need a website.</li>
+      </ol>
+    </div>
+    <div class="code">
+      <!-- https://dash.cloudflare.com/sign-up -->
+      <svg width="30mm" height="30mm" viewBox="-4 -4 37 37" shape-rendering="crispEdges" role="img" aria-label="QR code"><path d="M0 0h7v1h-7zM8 0h2v1h-2zM12 0h4v1h-4zM17 0h2v1h-2zM22 0h7v1h-7zM0 1h1v1h-1zM6 1h1v1h-1zM8 1h1v1h-1zM11 1h5v1h-5zM19 1h2v1h-2zM22 1h1v1h-1zM28 1h1v1h-1zM0 2h1v1h-1zM2 2h3v1h-3zM6 2h1v1h-1zM8 2h3v1h-3zM13 2h2v1h-2zM22 2h1v1h-1zM24 2h3v1h-3zM28 2h1v1h-1zM0 3h1v1h-1zM2 3h3v1h-3zM6 3h1v1h-1zM9 3h1v1h-1zM12 3h1v1h-1zM14 3h5v1h-5zM22 3h1v1h-1zM24 3h3v1h-3zM28 3h1v1h-1zM0 4h1v1h-1zM2 4h3v1h-3zM6 4h1v1h-1zM8 4h1v1h-1zM10 4h4v1h-4zM15 4h1v1h-1zM18 4h2v1h-2zM22 4h1v1h-1zM24 4h3v1h-3zM28 4h1v1h-1zM0 5h1v1h-1zM6 5h1v1h-1zM9 5h1v1h-1zM12 5h3v1h-3zM16 5h1v1h-1zM20 5h1v1h-1zM22 5h1v1h-1zM28 5h1v1h-1zM0 6h7v1h-7zM8 6h1v1h-1zM10 6h1v1h-1zM12 6h1v1h-1zM14 6h1v1h-1zM16 6h1v1h-1zM18 6h1v1h-1zM20 6h1v1h-1zM22 6h7v1h-7zM11 7h2v1h-2zM14 7h1v1h-1zM18 7h3v1h-3zM0 8h1v1h-1zM3 8h7v1h-7zM12 8h4v1h-4zM17 8h1v1h-1zM19 8h1v1h-1zM21 8h1v1h-1zM24 8h1v1h-1zM26 8h3v1h-3zM2 9h3v1h-3zM7 9h2v1h-2zM10 9h3v1h-3zM14 9h2v1h-2zM18 9h2v1h-2zM24 9h1v1h-1zM26 9h2v1h-2zM2 10h1v1h-1zM6 10h1v1h-1zM8 10h2v1h-2zM11 10h1v1h-1zM14 10h3v1h-3zM18 10h1v1h-1zM20 10h1v1h-1zM22 10h3v1h-3zM26 10h1v1h-1zM0 11h1v1h-1zM2 11h1v1h-1zM4 11h2v1h-2zM7 11h1v1h-1zM9 11h1v1h-1zM11 11h2v1h-2zM14 11h1v1h-1zM17 11h1v1h-1zM20 11h1v1h-1zM23 11h1v1h-1zM25 11h1v1h-1zM28 11h1v1h-1zM1 12h1v1h-1zM4 12h1v1h-1zM6 12h6v1h-6zM13 12h3v1h-3zM20 12h1v1h-1zM22 12h2v1h-2zM28 12h1v1h-1zM1 13h2v1h-2zM4 13h2v1h-2zM8 13h1v1h-1zM11 13h1v1h-1zM15 13h4v1h-4zM22 13h7v1h-7zM0 14h3v1h-3zM4 14h4v1h-4zM11 14h2v1h-2zM14 14h2v1h-2zM17 14h1v1h-1zM19 14h1v1h-1zM21 14h3v1h-3zM26 14h1v1h-1zM28 14h1v1h-1zM0 15h1v1h-1zM2 15h2v1h-2zM5 15h1v1h-1zM7 15h3v1h-3zM12 15h3v1h-3zM19 15h1v1h-1zM21 15h1v1h-1zM24 15h1v1h-1zM26 15h1v1h-1zM28 15h1v1h-1zM2 16h5v1h-5zM9 16h1v1h-1zM20 16h1v1h-1zM25 16h1v1h-1zM0 17h3v1h-3zM8 17h3v1h-3zM12 17h1v1h-1zM15 17h2v1h-2zM18 17h3v1h-3zM24 17h1v1h-1zM26 17h2v1h-2zM0 18h2v1h-2zM3 18h1v1h-1zM5 18h2v1h-2zM11 18h7v1h-7zM19 18h2v1h-2zM24 18h2v1h-2zM28 18h1v1h-1zM0 19h2v1h-2zM3 19h2v1h-2zM11 19h3v1h-3zM15 19h2v1h-2zM19 19h1v1h-1zM24 19h3v1h-3zM0 20h4v1h-4zM5 20h7v1h-7zM13 20h1v1h-1zM16 20h12v1h-12zM8 21h3v1h-3zM13 21h1v1h-1zM15 21h1v1h-1zM17 21h2v1h-2zM20 21h1v1h-1zM24 21h2v1h-2zM0 22h7v1h-7zM8 22h1v1h-1zM11 22h1v1h-1zM13 22h1v1h-1zM15 22h2v1h-2zM19 22h2v1h-2zM22 22h1v1h-1zM24 22h2v1h-2zM0 23h1v1h-1zM6 23h1v1h-1zM8 23h1v1h-1zM10 23h2v1h-2zM13 23h1v1h-1zM15 23h1v1h-1zM17 23h1v1h-1zM19 23h2v1h-2zM24 23h1v1h-1zM27 23h1v1h-1zM0 24h1v1h-1zM2 24h3v1h-3zM6 24h1v1h-1zM8 24h1v1h-1zM10 24h1v1h-1zM12 24h2v1h-2zM15 24h2v1h-2zM19 24h7v1h-7zM27 24h2v1h-2zM0 25h1v1h-1zM2 25h3v1h-3zM6 25h1v1h-1zM8 25h1v1h-1zM10 25h1v1h-1zM12 25h1v1h-1zM14 25h3v1h-3zM20 25h2v1h-2zM28 25h1v1h-1zM0 26h1v1h-1zM2 26h3v1h-3zM6 26h1v1h-1zM11 26h2v1h-2zM15 26h1v1h-1zM17 26h2v1h-2zM21 26h1v1h-1zM23 26h2v1h-2zM26 26h3v1h-3zM0 27h1v1h-1zM6 27h1v1h-1zM10 27h2v1h-2zM13 27h1v1h-1zM16 27h1v1h-1zM19 27h1v1h-1zM21 27h1v1h-1zM24 27h3v1h-3zM28 27h1v1h-1zM0 28h7v1h-7zM8 28h1v1h-1zM12 28h1v1h-1zM14 28h1v1h-1zM19 28h2v1h-2zM22 28h1v1h-1zM24 28h1v1h-1z"/></svg>
+      <b>Square A</b><br>Cloudflare: sign up
+    </div>
+  </div>
+
+  <div class="part">
+    <div>
+      <h2>Part 2: get the code from Cloudflare</h2>
+      <p>Cloudflare calls this code a “token”.</p>
+      <ol>
+        <li>Point the camera at square B and open the link. Sign in if Cloudflare asks. You should see a form that is already
+          filled in. If you see another page, point the camera at square B again.</li>
+        <li>Change nothing. Go to the end of the form and tap <b>Review token</b>.</li>
+        <li>Tap <b>Create token</b>.</li>
+        <li>Cloudflare now shows the code, <b>only this one time</b>. Copy it and paste it into your note, before you close
+          the page. It starts with <b>cfat_</b></li>
+      </ol>
+    </div>
+    <div class="code">
+      <!-- https://dash.cloudflare.com/?to=/:account/api-tokens&permissionGroupKeys=%5B%7B%22key%22%3A%22workers_scripts%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22d1%22%2C%22type%22%3A%22edit%22%7D%5D&name=OpenTgBots -->
+      <svg width="42mm" height="42mm" viewBox="-4 -4 69 69" shape-rendering="crispEdges" role="img" aria-label="QR code"><path d="M0 0h7v1h-7zM8 0h1v1h-1zM10 0h1v1h-1zM15 0h3v1h-3zM20 0h1v1h-1zM24 0h1v1h-1zM28 0h4v1h-4zM33 0h1v1h-1zM39 0h4v1h-4zM44 0h2v1h-2zM49 0h1v1h-1zM51 0h2v1h-2zM54 0h7v1h-7zM0 1h1v1h-1zM6 1h1v1h-1zM8 1h3v1h-3zM12 1h2v1h-2zM16 1h1v1h-1zM19 1h1v1h-1zM23 1h2v1h-2zM26 1h1v1h-1zM28 1h1v1h-1zM32 1h4v1h-4zM37 1h1v1h-1zM42 1h1v1h-1zM44 1h1v1h-1zM46 1h2v1h-2zM51 1h2v1h-2zM54 1h1v1h-1zM60 1h1v1h-1zM0 2h1v1h-1zM2 2h3v1h-3zM6 2h1v1h-1zM9 2h1v1h-1zM15 2h2v1h-2zM19 2h1v1h-1zM24 2h2v1h-2zM27 2h1v1h-1zM29 2h1v1h-1zM33 2h1v1h-1zM35 2h2v1h-2zM38 2h1v1h-1zM41 2h5v1h-5zM47 2h6v1h-6zM54 2h1v1h-1zM56 2h3v1h-3zM60 2h1v1h-1zM0 3h1v1h-1zM2 3h3v1h-3zM6 3h1v1h-1zM8 3h1v1h-1zM11 3h3v1h-3zM16 3h1v1h-1zM18 3h3v1h-3zM24 3h2v1h-2zM27 3h1v1h-1zM33 3h4v1h-4zM38 3h2v1h-2zM45 3h2v1h-2zM48 3h3v1h-3zM52 3h1v1h-1zM54 3h1v1h-1zM56 3h3v1h-3zM60 3h1v1h-1zM0 4h1v1h-1zM2 4h3v1h-3zM6 4h1v1h-1zM9 4h1v1h-1zM11 4h6v1h-6zM18 4h2v1h-2zM21 4h2v1h-2zM27 4h8v1h-8zM37 4h1v1h-1zM39 4h1v1h-1zM42 4h5v1h-5zM49 4h3v1h-3zM54 4h1v1h-1zM56 4h3v1h-3zM60 4h1v1h-1zM0 5h1v1h-1zM6 5h1v1h-1zM10 5h2v1h-2zM14 5h1v1h-1zM17 5h1v1h-1zM20 5h1v1h-1zM23 5h3v1h-3zM28 5h1v1h-1zM32 5h1v1h-1zM34 5h1v1h-1zM36 5h2v1h-2zM40 5h1v1h-1zM46 5h2v1h-2zM49 5h2v1h-2zM54 5h1v1h-1zM60 5h1v1h-1zM0 6h7v1h-7zM8 6h1v1h-1zM10 6h1v1h-1zM12 6h1v1h-1zM14 6h1v1h-1zM16 6h1v1h-1zM18 6h1v1h-1zM20 6h1v1h-1zM22 6h1v1h-1zM24 6h1v1h-1zM26 6h1v1h-1zM28 6h1v1h-1zM30 6h1v1h-1zM32 6h1v1h-1zM34 6h1v1h-1zM36 6h1v1h-1zM38 6h1v1h-1zM40 6h1v1h-1zM42 6h1v1h-1zM44 6h1v1h-1zM46 6h1v1h-1zM48 6h1v1h-1zM50 6h1v1h-1zM52 6h1v1h-1zM54 6h7v1h-7zM8 7h1v1h-1zM11 7h1v1h-1zM13 7h1v1h-1zM16 7h2v1h-2zM19 7h1v1h-1zM21 7h1v1h-1zM27 7h2v1h-2zM32 7h1v1h-1zM34 7h4v1h-4zM39 7h3v1h-3zM43 7h1v1h-1zM45 7h4v1h-4zM50 7h1v1h-1zM0 8h1v1h-1zM2 8h2v1h-2zM5 8h3v1h-3zM11 8h1v1h-1zM15 8h1v1h-1zM17 8h4v1h-4zM22 8h3v1h-3zM27 8h6v1h-6zM35 8h1v1h-1zM38 8h1v1h-1zM40 8h1v1h-1zM42 8h1v1h-1zM45 8h1v1h-1zM47 8h1v1h-1zM51 8h1v1h-1zM54 8h1v1h-1zM57 8h1v1h-1zM59 8h2v1h-2zM1 9h3v1h-3zM8 9h3v1h-3zM12 9h2v1h-2zM16 9h2v1h-2zM19 9h1v1h-1zM23 9h4v1h-4zM29 9h2v1h-2zM32 9h1v1h-1zM35 9h1v1h-1zM41 9h3v1h-3zM49 9h1v1h-1zM51 9h1v1h-1zM53 9h3v1h-3zM59 9h2v1h-2zM3 10h1v1h-1zM6 10h1v1h-1zM8 10h2v1h-2zM11 10h2v1h-2zM14 10h1v1h-1zM18 10h2v1h-2zM22 10h1v1h-1zM25 10h2v1h-2zM28 10h1v1h-1zM32 10h1v1h-1zM34 10h4v1h-4zM39 10h1v1h-1zM41 10h2v1h-2zM45 10h3v1h-3zM49 10h1v1h-1zM52 10h1v1h-1zM54 10h4v1h-4zM0 11h2v1h-2zM3 11h2v1h-2zM8 11h1v1h-1zM10 11h1v1h-1zM12 11h2v1h-2zM15 11h1v1h-1zM19 11h4v1h-4zM28 11h1v1h-1zM31 11h1v1h-1zM33 11h4v1h-4zM44 11h2v1h-2zM48 11h2v1h-2zM52 11h1v1h-1zM54 11h1v1h-1zM56 11h5v1h-5zM5 12h5v1h-5zM11 12h1v1h-1zM15 12h2v1h-2zM18 12h1v1h-1zM20 12h2v1h-2zM23 12h2v1h-2zM28 12h2v1h-2zM31 12h1v1h-1zM36 12h4v1h-4zM41 12h1v1h-1zM43 12h1v1h-1zM46 12h5v1h-5zM52 12h3v1h-3zM58 12h1v1h-1zM60 12h1v1h-1zM0 13h1v1h-1zM4 13h1v1h-1zM7 13h2v1h-2zM10 13h1v1h-1zM12 13h1v1h-1zM14 13h1v1h-1zM16 13h3v1h-3zM21 13h1v1h-1zM25 13h1v1h-1zM31 13h1v1h-1zM33 13h1v1h-1zM36 13h4v1h-4zM41 13h1v1h-1zM43 13h3v1h-3zM47 13h1v1h-1zM49 13h2v1h-2zM55 13h1v1h-1zM57 13h4v1h-4zM1 14h1v1h-1zM5 14h4v1h-4zM10 14h2v1h-2zM15 14h1v1h-1zM20 14h3v1h-3zM24 14h1v1h-1zM27 14h1v1h-1zM29 14h3v1h-3zM33 14h1v1h-1zM35 14h3v1h-3zM39 14h1v1h-1zM41 14h3v1h-3zM45 14h1v1h-1zM47 14h9v1h-9zM57 14h3v1h-3zM3 15h1v1h-1zM5 15h1v1h-1zM7 15h4v1h-4zM13 15h1v1h-1zM17 15h2v1h-2zM22 15h1v1h-1zM24 15h1v1h-1zM27 15h1v1h-1zM29 15h3v1h-3zM35 15h3v1h-3zM41 15h3v1h-3zM45 15h1v1h-1zM47 15h2v1h-2zM53 15h2v1h-2zM56 15h1v1h-1zM59 15h2v1h-2zM2 16h5v1h-5zM8 16h1v1h-1zM10 16h1v1h-1zM12 16h2v1h-2zM15 16h2v1h-2zM18 16h3v1h-3zM23 16h1v1h-1zM26 16h1v1h-1zM28 16h2v1h-2zM31 16h2v1h-2zM35 16h1v1h-1zM37 16h2v1h-2zM44 16h1v1h-1zM46 16h2v1h-2zM51 16h2v1h-2zM55 16h2v1h-2zM58 16h1v1h-1zM3 17h2v1h-2zM7 17h1v1h-1zM9 17h2v1h-2zM12 17h4v1h-4zM17 17h3v1h-3zM21 17h2v1h-2zM25 17h2v1h-2zM28 17h2v1h-2zM31 17h2v1h-2zM34 17h2v1h-2zM37 17h1v1h-1zM39 17h2v1h-2zM46 17h2v1h-2zM49 17h1v1h-1zM51 17h2v1h-2zM55 17h1v1h-1zM60 17h1v1h-1zM2 18h3v1h-3zM6 18h2v1h-2zM9 18h2v1h-2zM12 18h3v1h-3zM18 18h2v1h-2zM21 18h3v1h-3zM28 18h3v1h-3zM33 18h2v1h-2zM36 18h4v1h-4zM41 18h1v1h-1zM46 18h1v1h-1zM48 18h3v1h-3zM52 18h2v1h-2zM57 18h1v1h-1zM59 18h2v1h-2zM0 19h4v1h-4zM5 19h1v1h-1zM7 19h2v1h-2zM10 19h1v1h-1zM12 19h1v1h-1zM16 19h1v1h-1zM18 19h1v1h-1zM20 19h1v1h-1zM23 19h5v1h-5zM29 19h1v1h-1zM36 19h1v1h-1zM38 19h3v1h-3zM43 19h1v1h-1zM45 19h1v1h-1zM48 19h1v1h-1zM50 19h1v1h-1zM57 19h1v1h-1zM60 19h1v1h-1zM1 20h2v1h-2zM4 20h1v1h-1zM6 20h3v1h-3zM10 20h1v1h-1zM12 20h1v1h-1zM14 20h1v1h-1zM19 20h1v1h-1zM23 20h3v1h-3zM27 20h5v1h-5zM37 20h2v1h-2zM40 20h1v1h-1zM43 20h1v1h-1zM45 20h2v1h-2zM49 20h2v1h-2zM53 20h1v1h-1zM55 20h1v1h-1zM57 20h1v1h-1zM59 20h1v1h-1zM0 21h2v1h-2zM4 21h2v1h-2zM7 21h1v1h-1zM9 21h1v1h-1zM14 21h1v1h-1zM16 21h1v1h-1zM19 21h1v1h-1zM21 21h5v1h-5zM27 21h1v1h-1zM29 21h1v1h-1zM31 21h2v1h-2zM35 21h2v1h-2zM41 21h2v1h-2zM44 21h2v1h-2zM49 21h1v1h-1zM53 21h2v1h-2zM56 21h1v1h-1zM58 21h1v1h-1zM1 22h2v1h-2zM4 22h3v1h-3zM9 22h1v1h-1zM11 22h1v1h-1zM15 22h1v1h-1zM17 22h2v1h-2zM20 22h1v1h-1zM22 22h2v1h-2zM27 22h1v1h-1zM29 22h4v1h-4zM34 22h1v1h-1zM39 22h1v1h-1zM42 22h1v1h-1zM44 22h4v1h-4zM53 22h2v1h-2zM56 22h1v1h-1zM58 22h1v1h-1zM1 23h5v1h-5zM11 23h3v1h-3zM16 23h1v1h-1zM22 23h1v1h-1zM28 23h3v1h-3zM32 23h1v1h-1zM34 23h1v1h-1zM36 23h2v1h-2zM40 23h1v1h-1zM43 23h2v1h-2zM46 23h1v1h-1zM48 23h1v1h-1zM50 23h3v1h-3zM54 23h6v1h-6zM0 24h1v1h-1zM3 24h4v1h-4zM8 24h2v1h-2zM13 24h3v1h-3zM17 24h1v1h-1zM19 24h3v1h-3zM23 24h2v1h-2zM30 24h3v1h-3zM35 24h3v1h-3zM41 24h3v1h-3zM48 24h4v1h-4zM55 24h1v1h-1zM58 24h1v1h-1zM60 24h1v1h-1zM0 25h3v1h-3zM7 25h1v1h-1zM9 25h1v1h-1zM15 25h9v1h-9zM30 25h1v1h-1zM32 25h1v1h-1zM35 25h1v1h-1zM38 25h4v1h-4zM44 25h1v1h-1zM48 25h4v1h-4zM53 25h1v1h-1zM57 25h4v1h-4zM0 26h4v1h-4zM6 26h4v1h-4zM13 26h1v1h-1zM15 26h1v1h-1zM17 26h5v1h-5zM23 26h1v1h-1zM27 26h1v1h-1zM30 26h1v1h-1zM32 26h4v1h-4zM40 26h2v1h-2zM43 26h1v1h-1zM45 26h2v1h-2zM50 26h2v1h-2zM54 26h2v1h-2zM57 26h1v1h-1zM59 26h1v1h-1zM1 27h1v1h-1zM3 27h3v1h-3zM10 27h1v1h-1zM12 27h2v1h-2zM17 27h2v1h-2zM24 27h4v1h-4zM29 27h2v1h-2zM32 27h2v1h-2zM37 27h8v1h-8zM47 27h1v1h-1zM54 27h1v1h-1zM56 27h1v1h-1zM59 27h1v1h-1zM0 28h1v1h-1zM2 28h1v1h-1zM4 28h6v1h-6zM11 28h1v1h-1zM14 28h4v1h-4zM19 28h2v1h-2zM23 28h11v1h-11zM37 28h1v1h-1zM43 28h3v1h-3zM49 28h1v1h-1zM51 28h10v1h-10zM1 29h1v1h-1zM4 29h1v1h-1zM8 29h1v1h-1zM10 29h2v1h-2zM13 29h2v1h-2zM17 29h1v1h-1zM19 29h1v1h-1zM21 29h1v1h-1zM23 29h1v1h-1zM25 29h2v1h-2zM28 29h1v1h-1zM32 29h3v1h-3zM36 29h1v1h-1zM45 29h4v1h-4zM51 29h2v1h-2zM56 29h1v1h-1zM59 29h2v1h-2zM0 30h1v1h-1zM3 30h2v1h-2zM6 30h1v1h-1zM8 30h1v1h-1zM14 30h8v1h-8zM25 30h1v1h-1zM28 30h1v1h-1zM30 30h1v1h-1zM32 30h3v1h-3zM36 30h4v1h-4zM43 30h1v1h-1zM45 30h4v1h-4zM50 30h3v1h-3zM54 30h1v1h-1zM56 30h1v1h-1zM59 30h2v1h-2zM4 31h1v1h-1zM8 31h1v1h-1zM11 31h1v1h-1zM14 31h5v1h-5zM20 31h1v1h-1zM22 31h1v1h-1zM25 31h1v1h-1zM28 31h1v1h-1zM32 31h1v1h-1zM34 31h3v1h-3zM38 31h1v1h-1zM40 31h1v1h-1zM42 31h1v1h-1zM45 31h1v1h-1zM47 31h2v1h-2zM52 31h1v1h-1zM56 31h1v1h-1zM59 31h2v1h-2zM1 32h1v1h-1zM3 32h7v1h-7zM11 32h1v1h-1zM14 32h2v1h-2zM17 32h2v1h-2zM21 32h1v1h-1zM23 32h2v1h-2zM28 32h7v1h-7zM37 32h5v1h-5zM45 32h3v1h-3zM51 32h6v1h-6zM0 33h1v1h-1zM8 33h3v1h-3zM13 33h3v1h-3zM17 33h1v1h-1zM24 33h1v1h-1zM27 33h3v1h-3zM31 33h3v1h-3zM35 33h2v1h-2zM40 33h1v1h-1zM42 33h1v1h-1zM47 33h1v1h-1zM49 33h1v1h-1zM51 33h2v1h-2zM55 33h1v1h-1zM0 34h1v1h-1zM3 34h2v1h-2zM6 34h2v1h-2zM9 34h5v1h-5zM15 34h3v1h-3zM19 34h1v1h-1zM21 34h6v1h-6zM29 34h1v1h-1zM31 34h1v1h-1zM34 34h1v1h-1zM36 34h1v1h-1zM39 34h5v1h-5zM45 34h3v1h-3zM56 34h2v1h-2zM0 35h4v1h-4zM7 35h2v1h-2zM13 35h4v1h-4zM19 35h1v1h-1zM27 35h4v1h-4zM33 35h2v1h-2zM37 35h1v1h-1zM40 35h1v1h-1zM43 35h1v1h-1zM46 35h1v1h-1zM49 35h1v1h-1zM51 35h2v1h-2zM54 35h2v1h-2zM58 35h3v1h-3zM1 36h1v1h-1zM6 36h1v1h-1zM8 36h2v1h-2zM11 36h2v1h-2zM14 36h1v1h-1zM19 36h3v1h-3zM27 36h5v1h-5zM35 36h1v1h-1zM38 36h1v1h-1zM40 36h1v1h-1zM43 36h5v1h-5zM50 36h3v1h-3zM54 36h3v1h-3zM58 36h1v1h-1zM2 37h1v1h-1zM7 37h2v1h-2zM10 37h1v1h-1zM14 37h1v1h-1zM16 37h2v1h-2zM19 37h1v1h-1zM25 37h1v1h-1zM27 37h1v1h-1zM29 37h1v1h-1zM35 37h2v1h-2zM38 37h1v1h-1zM40 37h2v1h-2zM45 37h1v1h-1zM47 37h2v1h-2zM50 37h2v1h-2zM53 37h1v1h-1zM55 37h3v1h-3zM1 38h2v1h-2zM4 38h1v1h-1zM6 38h4v1h-4zM12 38h2v1h-2zM16 38h1v1h-1zM18 38h7v1h-7zM26 38h1v1h-1zM29 38h1v1h-1zM31 38h3v1h-3zM35 38h2v1h-2zM38 38h2v1h-2zM41 38h2v1h-2zM44 38h2v1h-2zM47 38h4v1h-4zM53 38h1v1h-1zM55 38h1v1h-1zM58 38h3v1h-3zM0 39h1v1h-1zM3 39h2v1h-2zM7 39h1v1h-1zM9 39h1v1h-1zM12 39h3v1h-3zM16 39h1v1h-1zM18 39h3v1h-3zM22 39h1v1h-1zM26 39h3v1h-3zM30 39h1v1h-1zM37 39h1v1h-1zM39 39h2v1h-2zM43 39h3v1h-3zM47 39h1v1h-1zM49 39h1v1h-1zM52 39h2v1h-2zM60 39h1v1h-1zM0 40h11v1h-11zM13 40h2v1h-2zM16 40h1v1h-1zM18 40h1v1h-1zM22 40h2v1h-2zM25 40h1v1h-1zM29 40h1v1h-1zM33 40h1v1h-1zM35 40h1v1h-1zM37 40h2v1h-2zM44 40h1v1h-1zM46 40h2v1h-2zM50 40h1v1h-1zM52 40h2v1h-2zM55 40h1v1h-1zM57 40h3v1h-3zM1 41h1v1h-1zM4 41h2v1h-2zM7 41h1v1h-1zM11 41h2v1h-2zM14 41h2v1h-2zM17 41h3v1h-3zM22 41h4v1h-4zM27 41h1v1h-1zM30 41h2v1h-2zM33 41h3v1h-3zM37 41h1v1h-1zM39 41h3v1h-3zM45 41h3v1h-3zM49 41h1v1h-1zM52 41h3v1h-3zM58 41h1v1h-1zM60 41h1v1h-1zM2 42h2v1h-2zM5 42h2v1h-2zM8 42h1v1h-1zM12 42h1v1h-1zM14 42h2v1h-2zM18 42h4v1h-4zM25 42h4v1h-4zM30 42h5v1h-5zM36 42h3v1h-3zM41 42h1v1h-1zM43 42h1v1h-1zM45 42h1v1h-1zM47 42h4v1h-4zM53 42h4v1h-4zM58 42h3v1h-3zM0 43h1v1h-1zM2 43h1v1h-1zM4 43h1v1h-1zM7 43h2v1h-2zM10 43h2v1h-2zM13 43h1v1h-1zM16 43h3v1h-3zM20 43h1v1h-1zM24 43h7v1h-7zM32 43h6v1h-6zM39 43h2v1h-2zM42 43h2v1h-2zM45 43h3v1h-3zM49 43h5v1h-5zM55 43h1v1h-1zM59 43h2v1h-2zM1 44h7v1h-7zM10 44h1v1h-1zM12 44h2v1h-2zM17 44h2v1h-2zM20 44h1v1h-1zM24 44h1v1h-1zM27 44h2v1h-2zM31 44h2v1h-2zM35 44h1v1h-1zM37 44h2v1h-2zM40 44h1v1h-1zM42 44h1v1h-1zM47 44h1v1h-1zM49 44h1v1h-1zM53 44h2v1h-2zM56 44h1v1h-1zM59 44h2v1h-2zM0 45h1v1h-1zM2 45h1v1h-1zM4 45h2v1h-2zM9 45h2v1h-2zM12 45h1v1h-1zM16 45h2v1h-2zM19 45h4v1h-4zM24 45h6v1h-6zM34 45h5v1h-5zM41 45h1v1h-1zM43 45h1v1h-1zM46 45h1v1h-1zM49 45h1v1h-1zM52 45h1v1h-1zM57 45h1v1h-1zM0 46h3v1h-3zM4 46h3v1h-3zM10 46h1v1h-1zM14 46h3v1h-3zM18 46h1v1h-1zM23 46h1v1h-1zM25 46h1v1h-1zM27 46h1v1h-1zM29 46h1v1h-1zM38 46h2v1h-2zM41 46h1v1h-1zM47 46h1v1h-1zM49 46h1v1h-1zM51 46h1v1h-1zM57 46h2v1h-2zM0 47h3v1h-3zM4 47h2v1h-2zM9 47h5v1h-5zM15 47h2v1h-2zM19 47h1v1h-1zM21 47h3v1h-3zM26 47h2v1h-2zM29 47h1v1h-1zM34 47h3v1h-3zM40 47h7v1h-7zM49 47h3v1h-3zM53 47h1v1h-1zM55 47h1v1h-1zM57 47h2v1h-2zM60 47h1v1h-1zM1 48h3v1h-3zM6 48h3v1h-3zM10 48h1v1h-1zM12 48h1v1h-1zM14 48h1v1h-1zM18 48h1v1h-1zM21 48h3v1h-3zM25 48h1v1h-1zM30 48h3v1h-3zM34 48h1v1h-1zM36 48h1v1h-1zM43 48h1v1h-1zM45 48h1v1h-1zM47 48h2v1h-2zM51 48h1v1h-1zM53 48h1v1h-1zM55 48h4v1h-4zM60 48h1v1h-1zM2 49h2v1h-2zM5 49h1v1h-1zM9 49h1v1h-1zM13 49h1v1h-1zM15 49h2v1h-2zM18 49h2v1h-2zM21 49h1v1h-1zM23 49h1v1h-1zM25 49h1v1h-1zM27 49h1v1h-1zM32 49h2v1h-2zM35 49h5v1h-5zM43 49h1v1h-1zM45 49h1v1h-1zM47 49h2v1h-2zM50 49h1v1h-1zM52 49h1v1h-1zM54 49h4v1h-4zM60 49h1v1h-1zM2 50h7v1h-7zM10 50h4v1h-4zM15 50h2v1h-2zM18 50h2v1h-2zM21 50h1v1h-1zM23 50h1v1h-1zM25 50h1v1h-1zM28 50h2v1h-2zM37 50h4v1h-4zM42 50h3v1h-3zM47 50h4v1h-4zM52 50h1v1h-1zM56 50h4v1h-4zM0 51h3v1h-3zM4 51h1v1h-1zM8 51h3v1h-3zM12 51h1v1h-1zM15 51h1v1h-1zM18 51h2v1h-2zM21 51h1v1h-1zM23 51h2v1h-2zM26 51h1v1h-1zM30 51h1v1h-1zM35 51h1v1h-1zM37 51h1v1h-1zM39 51h4v1h-4zM44 51h2v1h-2zM49 51h2v1h-2zM57 51h1v1h-1zM59 51h2v1h-2zM0 52h4v1h-4zM6 52h2v1h-2zM9 52h3v1h-3zM13 52h1v1h-1zM18 52h1v1h-1zM21 52h4v1h-4zM26 52h1v1h-1zM28 52h6v1h-6zM35 52h1v1h-1zM37 52h3v1h-3zM43 52h2v1h-2zM49 52h1v1h-1zM52 52h7v1h-7zM8 53h2v1h-2zM11 53h1v1h-1zM14 53h2v1h-2zM17 53h3v1h-3zM23 53h1v1h-1zM25 53h4v1h-4zM32 53h1v1h-1zM34 53h4v1h-4zM39 53h1v1h-1zM43 53h4v1h-4zM48 53h1v1h-1zM51 53h2v1h-2zM56 53h2v1h-2zM60 53h1v1h-1zM0 54h7v1h-7zM8 54h1v1h-1zM10 54h2v1h-2zM13 54h9v1h-9zM25 54h1v1h-1zM28 54h1v1h-1zM30 54h1v1h-1zM32 54h1v1h-1zM34 54h2v1h-2zM37 54h3v1h-3zM41 54h1v1h-1zM43 54h1v1h-1zM45 54h1v1h-1zM47 54h1v1h-1zM50 54h3v1h-3zM54 54h1v1h-1zM56 54h1v1h-1zM59 54h2v1h-2zM0 55h1v1h-1zM6 55h1v1h-1zM8 55h2v1h-2zM17 55h1v1h-1zM23 55h1v1h-1zM25 55h2v1h-2zM28 55h1v1h-1zM32 55h1v1h-1zM38 55h2v1h-2zM41 55h1v1h-1zM43 55h3v1h-3zM47 55h1v1h-1zM49 55h2v1h-2zM52 55h1v1h-1zM56 55h2v1h-2zM60 55h1v1h-1zM0 56h1v1h-1zM2 56h3v1h-3zM6 56h1v1h-1zM10 56h2v1h-2zM16 56h1v1h-1zM19 56h3v1h-3zM24 56h1v1h-1zM28 56h5v1h-5zM37 56h2v1h-2zM40 56h1v1h-1zM42 56h2v1h-2zM46 56h1v1h-1zM52 56h5v1h-5zM58 56h3v1h-3zM0 57h1v1h-1zM2 57h3v1h-3zM6 57h1v1h-1zM8 57h4v1h-4zM13 57h1v1h-1zM15 57h2v1h-2zM20 57h2v1h-2zM23 57h2v1h-2zM30 57h2v1h-2zM33 57h1v1h-1zM35 57h3v1h-3zM42 57h2v1h-2zM47 57h1v1h-1zM52 57h2v1h-2zM55 57h2v1h-2zM60 57h1v1h-1zM0 58h1v1h-1zM2 58h3v1h-3zM6 58h1v1h-1zM8 58h1v1h-1zM10 58h1v1h-1zM12 58h1v1h-1zM14 58h1v1h-1zM20 58h1v1h-1zM23 58h1v1h-1zM26 58h2v1h-2zM29 58h2v1h-2zM32 58h4v1h-4zM41 58h2v1h-2zM44 58h4v1h-4zM49 58h1v1h-1zM51 58h1v1h-1zM55 58h2v1h-2zM59 58h1v1h-1zM0 59h1v1h-1zM6 59h1v1h-1zM10 59h2v1h-2zM13 59h2v1h-2zM18 59h1v1h-1zM20 59h1v1h-1zM23 59h1v1h-1zM31 59h4v1h-4zM37 59h1v1h-1zM43 59h2v1h-2zM46 59h1v1h-1zM48 59h2v1h-2zM52 59h2v1h-2zM55 59h4v1h-4zM0 60h7v1h-7zM8 60h1v1h-1zM10 60h1v1h-1zM13 60h1v1h-1zM15 60h1v1h-1zM20 60h1v1h-1zM23 60h2v1h-2zM27 60h1v1h-1zM29 60h3v1h-3zM33 60h1v1h-1zM35 60h4v1h-4zM42 60h1v1h-1zM46 60h1v1h-1zM48 60h2v1h-2zM55 60h1v1h-1zM58 60h3v1h-3z"/></svg>
+      <b>Square B</b><br>Cloudflare: the form
+    </div>
+  </div>
+
+  <div class="part">
+    <div>
+      <h2>Part 3: get the code from Telegram</h2>
+      <ol>
+        <li>Point the camera at square C and open the link. Telegram opens a chat with <b>BotFather</b>, Telegram’s own helper
+          for making bots. If you see <b>Start</b>, tap it.</li>
+        <li>Send this message: <b>/newbot</b></li>
+        <li>BotFather asks for a name. Send any name you like.</li>
+        <li>BotFather asks for a username. Send one word that ends in <b>bot</b>, such as <b>anna_test_2718_bot</b>. If it is
+          taken, try another one.</li>
+        <li>BotFather’s answer contains the code: a number, then a colon, then many letters. Copy only the code and paste it
+          into your note.</li>
+      </ol>
+    </div>
+    <div class="code">
+      <!-- https://t.me/BotFather -->
+      <svg width="30mm" height="30mm" viewBox="-4 -4 33 33" shape-rendering="crispEdges" role="img" aria-label="QR code"><path d="M0 0h7v1h-7zM14 0h2v1h-2zM18 0h7v1h-7zM0 1h1v1h-1zM6 1h1v1h-1zM8 1h1v1h-1zM10 1h1v1h-1zM12 1h2v1h-2zM15 1h1v1h-1zM18 1h1v1h-1zM24 1h1v1h-1zM0 2h1v1h-1zM2 2h3v1h-3zM6 2h1v1h-1zM9 2h4v1h-4zM15 2h1v1h-1zM18 2h1v1h-1zM20 2h3v1h-3zM24 2h1v1h-1zM0 3h1v1h-1zM2 3h3v1h-3zM6 3h1v1h-1zM9 3h2v1h-2zM14 3h2v1h-2zM18 3h1v1h-1zM20 3h3v1h-3zM24 3h1v1h-1zM0 4h1v1h-1zM2 4h3v1h-3zM6 4h1v1h-1zM8 4h2v1h-2zM11 4h2v1h-2zM18 4h1v1h-1zM20 4h3v1h-3zM24 4h1v1h-1zM0 5h1v1h-1zM6 5h1v1h-1zM10 5h1v1h-1zM13 5h3v1h-3zM18 5h1v1h-1zM24 5h1v1h-1zM0 6h7v1h-7zM8 6h1v1h-1zM10 6h1v1h-1zM12 6h1v1h-1zM14 6h1v1h-1zM16 6h1v1h-1zM18 6h7v1h-7zM9 7h1v1h-1zM13 7h1v1h-1zM15 7h2v1h-2zM0 8h1v1h-1zM2 8h1v1h-1zM4 8h1v1h-1zM6 8h1v1h-1zM10 8h2v1h-2zM13 8h1v1h-1zM20 8h1v1h-1zM23 8h1v1h-1zM0 9h2v1h-2zM3 9h3v1h-3zM7 9h1v1h-1zM9 9h2v1h-2zM12 9h1v1h-1zM16 9h4v1h-4zM24 9h1v1h-1zM0 10h1v1h-1zM2 10h2v1h-2zM5 10h3v1h-3zM9 10h1v1h-1zM14 10h1v1h-1zM17 10h1v1h-1zM20 10h1v1h-1zM22 10h3v1h-3zM1 11h1v1h-1zM5 11h1v1h-1zM7 11h1v1h-1zM9 11h1v1h-1zM12 11h2v1h-2zM16 11h3v1h-3zM23 11h1v1h-1zM0 12h4v1h-4zM6 12h2v1h-2zM9 12h1v1h-1zM13 12h1v1h-1zM15 12h5v1h-5zM21 12h1v1h-1zM23 12h2v1h-2zM2 13h1v1h-1zM4 13h1v1h-1zM7 13h2v1h-2zM10 13h2v1h-2zM13 13h1v1h-1zM16 13h3v1h-3zM21 13h1v1h-1zM24 13h1v1h-1zM0 14h1v1h-1zM2 14h2v1h-2zM6 14h1v1h-1zM9 14h1v1h-1zM16 14h2v1h-2zM19 14h1v1h-1zM22 14h3v1h-3zM1 15h1v1h-1zM3 15h2v1h-2zM7 15h5v1h-5zM13 15h2v1h-2zM20 15h1v1h-1zM23 15h1v1h-1zM0 16h1v1h-1zM3 16h2v1h-2zM6 16h2v1h-2zM12 16h2v1h-2zM16 16h6v1h-6zM8 17h9v1h-9zM20 17h2v1h-2zM23 17h2v1h-2zM0 18h7v1h-7zM10 18h5v1h-5zM16 18h1v1h-1zM18 18h1v1h-1zM20 18h2v1h-2zM23 18h2v1h-2zM0 19h1v1h-1zM6 19h1v1h-1zM12 19h2v1h-2zM16 19h1v1h-1zM20 19h2v1h-2zM23 19h2v1h-2zM0 20h1v1h-1zM2 20h3v1h-3zM6 20h1v1h-1zM8 20h2v1h-2zM11 20h1v1h-1zM14 20h1v1h-1zM16 20h6v1h-6zM23 20h2v1h-2zM0 21h1v1h-1zM2 21h3v1h-3zM6 21h1v1h-1zM11 21h1v1h-1zM16 21h1v1h-1zM19 21h4v1h-4zM0 22h1v1h-1zM2 22h3v1h-3zM6 22h1v1h-1zM8 22h1v1h-1zM10 22h1v1h-1zM13 22h1v1h-1zM15 22h1v1h-1zM20 22h1v1h-1zM24 22h1v1h-1zM0 23h1v1h-1zM6 23h1v1h-1zM9 23h3v1h-3zM15 23h2v1h-2zM20 23h2v1h-2zM23 23h1v1h-1zM0 24h7v1h-7zM8 24h1v1h-1zM10 24h1v1h-1zM12 24h1v1h-1zM16 24h4v1h-4zM23 24h2v1h-2z"/></svg>
+      <b>Square C</b><br>Telegram: BotFather
+    </div>
+  </div>
+
+  <div class="box" style="margin: 1mm 0 0">
+    <p><b>Finished?</b> Your note now has two codes: one that starts with <b>cfat_</b>, and one with a colon after the first
+      number. Keep the note until you have done the clean-up together.</p>
+  </div>
+</section>
+
+<section class="sheet notes">
+  <h1>For the person who watches</h1>
+  <p>Side 1 is for your friend. The question is whether the page is good enough, not whether your friend is. Say that
+    first.</p>
+  <ul>
+    <li><b>Don’t help, point or explain.</b> If your friend asks, answer: “What would you do if I weren’t here?”</li>
+    <li>If nothing has moved for five minutes, help with that one step and write down what you said.</li>
+    <li>Write down the words on the screen where it went wrong. No photos: a code could be on them.</li>
+    <li>Don’t look at the codes. Never write one down here.</li>
+  </ul>
+
+  <h2>Notes</h2>
+  <p>Phone (Android or iPhone) and browser: ______________________________________________</p>
+  <table>
+    <tr><th style="width: 37mm">Part</th><th style="width: 17mm">Start</th><th style="width: 17mm">End</th><th>Where stuck, and what the screen said. Did you help?</th></tr>
+    <tr><td>1. Cloudflare account</td><td></td><td></td><td></td></tr>
+    <tr><td>2. Cloudflare code</td><td></td><td></td><td></td></tr>
+    <tr><td>3. Telegram code</td><td></td><td></td><td></td></tr>
+  </table>
+
+  <h2>Please find out</h2>
+  <ol>
+    <li>Did square B show the filled-in form the first time? If not, how many tries? ______________________</li>
+    <li>What did Cloudflare ask between signing up and the form? ____________________________________</li>
+    <li>Does the first code in the note start with cfat_, and does the second have a colon? ______________</li>
+    <li>Ask afterwards: “Would you have finished this alone at home?” _______________________________</li>
+    <li>Ask afterwards: “Which moment did you like least?” ________________________________________</li>
+  </ol>
+
+  <div style="display: grid; grid-template-columns: 1fr 34mm; gap: 6mm">
+    <div>
+      <h2>Clean up together, on your friend’s phone</h2>
+      <ol>
+        <li><b>Cloudflare code:</b> point the camera at square D, find the token “OpenTgBots” and delete it from the menu beside it.</li>
+        <li><b>Bot:</b> send <b>/deletebot</b> to BotFather, choose the test bot and confirm. This can’t be undone.</li>
+        <li><b>Note:</b> delete it, also from the notes app’s bin.</li>
+        <li><b>Cloudflare account,</b> only if your friend doesn’t want to keep it: My Profile, Delete this user, Delete
+          user. This can’t be undone either.</li>
+      </ol>
+    </div>
+    <div class="code" style="margin-top: 5mm">
+      <!-- https://dash.cloudflare.com/?to=/:account/settings/api-tokens -->
+      <svg width="30mm" height="30mm" viewBox="-4 -4 41 41" shape-rendering="crispEdges" role="img" aria-label="QR code"><path d="M0 0h7v1h-7zM15 0h1v1h-1zM19 0h1v1h-1zM22 0h2v1h-2zM26 0h7v1h-7zM0 1h1v1h-1zM6 1h1v1h-1zM9 1h1v1h-1zM13 1h1v1h-1zM15 1h1v1h-1zM17 1h1v1h-1zM20 1h2v1h-2zM23 1h1v1h-1zM26 1h1v1h-1zM32 1h1v1h-1zM0 2h1v1h-1zM2 2h3v1h-3zM6 2h1v1h-1zM10 2h1v1h-1zM12 2h1v1h-1zM14 2h2v1h-2zM17 2h2v1h-2zM22 2h1v1h-1zM26 2h1v1h-1zM28 2h3v1h-3zM32 2h1v1h-1zM0 3h1v1h-1zM2 3h3v1h-3zM6 3h1v1h-1zM11 3h1v1h-1zM13 3h1v1h-1zM16 3h1v1h-1zM18 3h3v1h-3zM22 3h1v1h-1zM24 3h1v1h-1zM26 3h1v1h-1zM28 3h3v1h-3zM32 3h1v1h-1zM0 4h1v1h-1zM2 4h3v1h-3zM6 4h1v1h-1zM11 4h1v1h-1zM13 4h4v1h-4zM18 4h1v1h-1zM22 4h2v1h-2zM26 4h1v1h-1zM28 4h3v1h-3zM32 4h1v1h-1zM0 5h1v1h-1zM6 5h1v1h-1zM8 5h1v1h-1zM10 5h1v1h-1zM12 5h2v1h-2zM15 5h1v1h-1zM17 5h1v1h-1zM19 5h1v1h-1zM24 5h1v1h-1zM26 5h1v1h-1zM32 5h1v1h-1zM0 6h7v1h-7zM8 6h1v1h-1zM10 6h1v1h-1zM12 6h1v1h-1zM14 6h1v1h-1zM16 6h1v1h-1zM18 6h1v1h-1zM20 6h1v1h-1zM22 6h1v1h-1zM24 6h1v1h-1zM26 6h7v1h-7zM10 7h3v1h-3zM17 7h1v1h-1zM21 7h1v1h-1zM23 7h2v1h-2zM0 8h1v1h-1zM3 8h1v1h-1zM5 8h2v1h-2zM8 8h3v1h-3zM13 8h3v1h-3zM21 8h1v1h-1zM23 8h3v1h-3zM27 8h1v1h-1zM1 9h1v1h-1zM3 9h2v1h-2zM7 9h5v1h-5zM20 9h2v1h-2zM25 9h3v1h-3zM32 9h1v1h-1zM0 10h1v1h-1zM4 10h4v1h-4zM10 10h3v1h-3zM16 10h1v1h-1zM18 10h3v1h-3zM22 10h1v1h-1zM24 10h1v1h-1zM26 10h3v1h-3zM30 10h3v1h-3zM0 11h2v1h-2zM5 11h1v1h-1zM8 11h5v1h-5zM14 11h1v1h-1zM16 11h1v1h-1zM18 11h2v1h-2zM21 11h1v1h-1zM26 11h1v1h-1zM28 11h2v1h-2zM0 12h4v1h-4zM6 12h2v1h-2zM15 12h7v1h-7zM23 12h5v1h-5zM29 12h1v1h-1zM31 12h1v1h-1zM2 13h2v1h-2zM5 13h1v1h-1zM9 13h4v1h-4zM17 13h1v1h-1zM19 13h2v1h-2zM22 13h1v1h-1zM24 13h1v1h-1zM26 13h1v1h-1zM28 13h5v1h-5zM0 14h1v1h-1zM2 14h1v1h-1zM5 14h4v1h-4zM10 14h2v1h-2zM13 14h1v1h-1zM17 14h1v1h-1zM20 14h1v1h-1zM23 14h1v1h-1zM25 14h3v1h-3zM29 14h1v1h-1zM31 14h1v1h-1zM0 15h3v1h-3zM7 15h1v1h-1zM11 15h1v1h-1zM15 15h4v1h-4zM20 15h2v1h-2zM26 15h1v1h-1zM28 15h1v1h-1zM31 15h1v1h-1zM3 16h1v1h-1zM5 16h2v1h-2zM9 16h3v1h-3zM13 16h2v1h-2zM17 16h2v1h-2zM20 16h3v1h-3zM24 16h1v1h-1zM26 16h1v1h-1zM28 16h1v1h-1zM31 16h1v1h-1zM1 17h2v1h-2zM4 17h2v1h-2zM7 17h1v1h-1zM11 17h3v1h-3zM17 17h1v1h-1zM23 17h3v1h-3zM27 17h1v1h-1zM29 17h1v1h-1zM31 17h1v1h-1zM1 18h2v1h-2zM4 18h3v1h-3zM9 18h1v1h-1zM11 18h1v1h-1zM14 18h1v1h-1zM20 18h1v1h-1zM22 18h1v1h-1zM25 18h1v1h-1zM30 18h1v1h-1zM32 18h1v1h-1zM0 19h2v1h-2zM3 19h1v1h-1zM5 19h1v1h-1zM7 19h1v1h-1zM10 19h3v1h-3zM14 19h2v1h-2zM17 19h5v1h-5zM26 19h2v1h-2zM31 19h1v1h-1zM2 20h1v1h-1zM5 20h3v1h-3zM10 20h2v1h-2zM15 20h2v1h-2zM21 20h1v1h-1zM23 20h1v1h-1zM25 20h1v1h-1zM31 20h2v1h-2zM2 21h1v1h-1zM10 21h3v1h-3zM16 21h1v1h-1zM18 21h1v1h-1zM24 21h1v1h-1zM26 21h1v1h-1zM29 21h1v1h-1zM31 21h2v1h-2zM0 22h2v1h-2zM4 22h3v1h-3zM9 22h1v1h-1zM13 22h1v1h-1zM16 22h2v1h-2zM19 22h1v1h-1zM21 22h2v1h-2zM26 22h5v1h-5zM32 22h1v1h-1zM1 23h3v1h-3zM7 23h1v1h-1zM10 23h3v1h-3zM20 23h8v1h-8zM29 23h1v1h-1zM32 23h1v1h-1zM0 24h1v1h-1zM3 24h2v1h-2zM6 24h1v1h-1zM12 24h2v1h-2zM15 24h3v1h-3zM20 24h2v1h-2zM23 24h6v1h-6zM31 24h1v1h-1zM8 25h7v1h-7zM17 25h1v1h-1zM19 25h2v1h-2zM24 25h1v1h-1zM28 25h2v1h-2zM31 25h2v1h-2zM0 26h7v1h-7zM10 26h2v1h-2zM14 26h1v1h-1zM17 26h1v1h-1zM21 26h1v1h-1zM24 26h1v1h-1zM26 26h1v1h-1zM28 26h3v1h-3zM0 27h1v1h-1zM6 27h1v1h-1zM8 27h3v1h-3zM12 27h3v1h-3zM16 27h2v1h-2zM19 27h3v1h-3zM24 27h1v1h-1zM28 27h1v1h-1zM32 27h1v1h-1zM0 28h1v1h-1zM2 28h3v1h-3zM6 28h1v1h-1zM10 28h1v1h-1zM13 28h3v1h-3zM17 28h1v1h-1zM19 28h1v1h-1zM21 28h2v1h-2zM24 28h6v1h-6zM0 29h1v1h-1zM2 29h3v1h-3zM6 29h1v1h-1zM8 29h2v1h-2zM16 29h1v1h-1zM21 29h1v1h-1zM23 29h1v1h-1zM26 29h1v1h-1zM28 29h1v1h-1zM0 30h1v1h-1zM2 30h3v1h-3zM6 30h1v1h-1zM10 30h2v1h-2zM14 30h1v1h-1zM17 30h2v1h-2zM24 30h1v1h-1zM28 30h2v1h-2zM32 30h1v1h-1zM0 31h1v1h-1zM6 31h1v1h-1zM13 31h1v1h-1zM17 31h5v1h-5zM23 31h3v1h-3zM0 32h7v1h-7zM8 32h1v1h-1zM10 32h1v1h-1zM13 32h4v1h-4zM21 32h1v1h-1zM23 32h2v1h-2zM28 32h2v1h-2zM31 32h1v1h-1z"/></svg>
+      <b>Square D</b><br>Cloudflare: tokens
+    </div>
+  </div>
+</section>
+
+</body>
+</html>
