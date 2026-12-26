@@ -156,3 +156,8 @@ the command installed, checked, updated and removed Hello World with the real te
 
 - The very first command failed: it ran in the wrong folder, and the lone `--` that npm needs before `prepare` was typed as
   `--prepare`. The steps now begin with the folder, and use `node command/otb.mjs`, which needs no such `--`.
+- The next question was where the token file is: its folder is hidden. The steps and `prepare` now say how to open it.
+- With two token files on the computer, `install` was run without `--tokens`. It silently used the first file and put the
+  first bot in the first account. The command now stops and asks if there are several files, and always says which one it uses.
+- After that, the install worked on a second, new Cloudflare account that was signed up with an e-mail address. The person
+  opened the owner link of both bots. Each bot greeted its owner and counted the messages.

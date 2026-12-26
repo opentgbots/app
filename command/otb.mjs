@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { createInstaller } from '../installer/installer.js';
 import { readBot, readShared } from './files.mjs';
-import { CLOUDFLARE, TELEGRAM, USUAL_FILE, createTokenFile, readTokenFile } from './tokens.mjs';
+import { CLOUDFLARE, TELEGRAM, USUAL_FILE, createTokenFile, onlyTokenFile, readTokenFile } from './tokens.mjs';
 
 const HELP = `Usage: node command/otb.mjs <what to do>
 
@@ -31,7 +31,7 @@ What to do:
 FOLDER is a bot's folder, such as ../hello-world. BOT is a folder or the bot's id, such as hello-world.
 
 Options:
-  --tokens FILE       use another token file than ${USUAL_FILE}
+  --tokens FILE       the token file. Needed only if you have more than ${USUAL_FILE}
   --answer ID=VALUE   answer a setup question. Repeat it for more questions
   --take-over         install: use a Telegram bot that already works for another program
   --yes               remove: don't ask before deleting`;
@@ -181,7 +181,8 @@ function prepare(file) {
    ${tokenLink()}
 2. Bot token. Write /newbot to @BotFather in Telegram and copy the token it gives you.
 
-Paste both into the file, each after its = sign.`);
+Paste both into the file, each after its = sign. Its folder is hidden, so open the file from the terminal with a text
+editor, for example: nano ${file}`);
 }
 
 /** Read what was typed, and do it. */
@@ -189,20 +190,23 @@ async function main() {
   const { values: options, positionals: [action, target] } = parseArgs({
     allowPositionals: true,
     options: {
-      tokens: { type: 'string', default: USUAL_FILE },
+      tokens: { type: 'string' },
       answer: { type: 'string', multiple: true, default: [] },
       'take-over': { type: 'boolean', default: false },
       yes: { type: 'boolean', default: false },
     },
   });
-  if (action === 'prepare') return prepare(resolve(options.tokens));
+  if (action === 'prepare') return prepare(resolve(options.tokens ?? USUAL_FILE));
   // Object.hasOwn, because plain `in` would also accept words such as "toString".
   if (!action || !Object.hasOwn(actions, action)) {
     console.log(HELP);
     process.exitCode = action ? 1 : 0;
     return undefined;
   }
-  const tokens = readTokenFile(resolve(options.tokens));
+  const file = resolve(options.tokens ?? onlyTokenFile());
+  // Always say which file is used, because the file decides which account and which bot are changed.
+  console.log(`Tokens from ${file}\n`);
+  const tokens = readTokenFile(file);
   try {
     const installer = createInstaller({
       cloudflareToken: tokens.get(CLOUDFLARE), shared: readShared(), onStep: (step) => console.log(`- ${STEPS[step]}`),

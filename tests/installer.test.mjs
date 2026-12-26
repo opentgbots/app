@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { readShared } from '../command/files.mjs';
 import { toAnswer } from '../command/otb.mjs';
-import { CLOUDFLARE, TELEGRAM, createTokenFile, readTokenFile } from '../command/tokens.mjs';
+import { CLOUDFLARE, TELEGRAM, createTokenFile, onlyTokenFile, readTokenFile } from '../command/tokens.mjs';
 import { createInstaller, isOlder } from '../installer/installer.js';
 import { packageBot, sharedVersion, toBase64 } from '../installer/package.js';
 import { UPDATE_TYPES } from '../shared/contract/bot-json.js';
@@ -336,6 +336,20 @@ test('the token file is private, is never overwritten, and its values are blacke
     const tokens = readTokenFile(file);
     assert.deepEqual([tokens.get(CLOUDFLARE), tokens.get(TELEGRAM)], ['abc-def', '1:xyz']);
     assert.equal(tokens.redact('a 1:xyz b abc-def'), `a [${TELEGRAM}] b [${CLOUDFLARE}]`);
+  } finally {
+    rmSync(folder, { recursive: true });
+  }
+});
+
+test('with several token files, the person has to choose', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'otb-'));
+  try {
+    const usual = join(folder, 'secrets.env');
+    assert.equal(onlyTokenFile(join(folder, 'missing', 'secrets.env')), join(folder, 'missing', 'secrets.env'));
+    createTokenFile(usual);
+    assert.equal(onlyTokenFile(usual), usual);
+    createTokenFile(join(folder, 'second.env'));
+    assert.throws(() => onlyTokenFile(usual), /second\.env\n.*secrets\.env/);
   } finally {
     rmSync(folder, { recursive: true });
   }

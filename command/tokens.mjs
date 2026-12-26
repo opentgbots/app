@@ -5,7 +5,7 @@
  * ~/.config/opentgbots/secrets.env.
  */
 
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -32,6 +32,25 @@ export function createTokenFile(file) {
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
   writeFileSync(file, EMPTY, { mode: 0o600 });
   return true;
+}
+
+/**
+ * Decide which token file to use when the person didn't say.
+ *
+ * Each file usually belongs to another Cloudflare account and another bot. With several files, picking one silently
+ * could install the wrong bot in the wrong account, so the person has to choose.
+ *
+ * @param {string} [usual] the usual file; only tests change it
+ * @returns {string} the usual file, if it has no neighbours
+ */
+export function onlyTokenFile(usual = USUAL_FILE) {
+  const folder = dirname(usual);
+  const files = existsSync(folder) ? readdirSync(folder).filter((name) => name.endsWith('.env')).sort() : [];
+  if (files.length > 1) {
+    throw new Error(`You have ${files.length} token files. Say which one to use, by adding one of these to the command:\n`
+      + files.map((name) => `  --tokens ${join(folder, name)}`).join('\n'));
+  }
+  return usual;
 }
 
 /**

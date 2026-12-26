@@ -25,9 +25,19 @@ Do this again whenever you open a new terminal. "Cannot find module" means that 
 
 This makes an empty file that only you can read, and prints its place and a link. An existing file stays as it is.
 
-To keep the tokens of a second account apart, add `--tokens` and another file name to **every** command on this page:
+If you already have a token file for another account, make a second one. Then add `--tokens` and its name to **every**
+command on this page, because the file decides which account and which bot are used. If you forget it, the command stops
+and asks you to choose:
 
     node command/otb.mjs prepare --tokens ~/.config/opentgbots/second.env
+
+The file is in the folder `.config/opentgbots` in your home folder. Folders that start with a dot are hidden, so a file
+manager doesn't show them at first (on Linux, Ctrl+H does). It is easier to open the file from the terminal, with any text
+editor. For example, on Ubuntu:
+
+    gnome-text-editor ~/.config/opentgbots/second.env
+
+Without `--tokens`, the file is called `secrets.env`. Leave it open: the next two steps each add one token to it.
 
 ## 2. Create the Cloudflare token
 
