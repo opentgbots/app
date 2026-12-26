@@ -215,6 +215,12 @@ What we learned:
 - **Somebody without an account can probably sign up on the way.** The link first shows the sign-in page, which also offers
   Google, Apple and GitHub. Its "Sign up" link carries our request along. We only looked at this page and didn't finish a
   sign-up. With a Google account, a new person might need neither a new password nor a token.
+- **The page is short, but not written for people who never code.** The account was already chosen, and one press was enough.
+  The three permissions are called "Workers Scripts Write", "D1 Write" and "Background Access". The app has to explain these
+  words before it opens the page.
+- **It showed a warning:** an orange shield with "This application has not verified ownership of any domain". According to the
+  documentation, a proven web domain replaces it with a blue shield. So the domain matters for trust as well.
+- The page says where to end the access later: My Profile, Access Management, Connected Applications.
 - The addresses for this are not in the pages of the documentation that we read. They are in Cloudflare's own
   [public description](https://dash.cloudflare.com/.well-known/openid-configuration).
 
