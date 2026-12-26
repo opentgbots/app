@@ -76,8 +76,8 @@ What we learned:
   on the user token form.
 - **We recommend the account token.** Its link gave no trouble on the phone, and it belongs to a single account,
   while our user token link asks for all accounts of that person. The installs used this kind.
-- Not tested: creating and copying a token on the phone. The person saw the form there, but created both tokens on
-  the laptop.
+- Not tested here: creating and copying a token on the phone. The person saw the form there, but created both tokens on
+  the laptop. The friend test below did it on a phone.
 
 ### Experiment 4: reading the code back
 
@@ -162,3 +162,37 @@ the command installed, checked, updated and removed Hello World with the real te
 - After that, the install worked on a second, new Cloudflare account that was signed up with an e-mail address. The person
   opened the owner link of both bots. Each bot greeted its owner and counted the messages.
 - A friend wrote to the bot and opened the used owner link. Both times the bot answered that it wasn't theirs.
+
+## The friend test: experiment 6 (26 December 2026)
+
+A person who never codes got both codes on their own phone, with only the printed page in
+[friend-test](friend-test/friend-test.pdf). **It worked**, and took 15 to 20 minutes.
+
+- The QR codes opened the right pages.
+- Both codes were right: the first began with `cfat_`, the second had a colon. So creating and copying a token works on a
+  phone too.
+- The person who watched thinks that the friend would have finished alone.
+- **What the friend didn't like was the procedure itself:** signing up with one more company, then having to ask it for a
+  token, and still not having a bot. They had been told that three steps would give them one, but the page only prepares
+  for it.
+
+What we changed, and what the app should do:
+
+- The page now says before the sign-up why Cloudflare is needed, how long it takes, that it is needed only once, and that
+  the bot comes afterwards. This new text has not been tested with anyone.
+- In the app, the bot has to follow directly after the last code. A preparation without a result disappoints.
+
+This was one person. Not written down: the kind of phone, the time for each part, and what Cloudflare asked between the
+sign-up and the form.
+
+### Could the token step disappear?
+
+Perhaps. This comes from Cloudflare's documentation only, and we have not tried it. Since June 2026, other people's apps can
+ask for access with [a consent page](https://developers.cloudflare.com/fundamentals/oauth/authorizing-an-application/): the
+person chooses an account and presses "Authorize", and copies nothing. The sign-up at Cloudflare would stay.
+
+- [Phone apps are supported](https://developers.cloudflare.com/fundamentals/oauth/create-an-oauth-client/), without a secret
+  in the app and without a server of ours.
+- Before strangers can use it, we must prove that we own a web domain. Making it public can't be undone.
+- We found nothing about four things that matter: whether the page can lead back into an Android app, whether databases (D1)
+  are covered, how long the access lasts, and whether a new person can sign up on the way.
