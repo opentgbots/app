@@ -1,6 +1,6 @@
 /**
  * The steps of an install, an update and a removal, shared by the experiment with the real bot (exp1b) and
- * the automatic tests (exp1c). They follow "Install, update and removal rules" in the plan.
+ * the automatic tests (exp1c). The real installer, in installer/, grew out of them.
  */
 
 import { createHash, randomBytes } from 'node:crypto';

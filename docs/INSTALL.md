@@ -6,14 +6,20 @@ use Hello World.
 You need:
 
 - [Node.js](https://nodejs.org) 22.15 or newer. `node --version` shows which one you have.
-- The repos `app` and `hello-world`, next to each other in one folder.
+- [Git](https://git-scm.com), to download the code.
 - Telegram on your phone or computer.
-- A free Cloudflare account that you use for nothing else. The token you will create can change every program in it.
+- A free [Cloudflare](https://dash.cloudflare.com/sign-up) account that you use for nothing else. The token you will create
+  can change every program in it. If you sign up with an e-mail address, open the link that Cloudflare sends you first.
 
-## Before you start: open the right folder
+## Before you start: download the code and open the right folder
 
-All commands on this page work only inside the folder `app`. Open a terminal and go there first. If your repos are in
-`opentgbots` in your home folder, that is:
+Open a terminal. These commands put the installer and the bot next to each other, in the folder `opentgbots` in your home
+folder. You need them only once:
+
+    git clone https://github.com/opentgbots/app.git ~/opentgbots/app
+    git clone https://github.com/opentgbots/hello-world.git ~/opentgbots/hello-world
+
+All other commands on this page work only inside the folder `app`. So go there first:
 
     cd ~/opentgbots/app
 

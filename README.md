@@ -1,11 +1,22 @@
 # OpenTgBots
 
+[![Tests](https://github.com/opentgbots/app/actions/workflows/tests.yml/badge.svg)](https://github.com/opentgbots/app/actions/workflows/tests.yml)
+
 OpenTgBots will be a free, open-source Android app that lets people who never code install Telegram bots into their own
-accounts. No server of ours is involved: the tokens stay on the phone and go only to Telegram and to the user's own host.
+accounts. No server of ours is involved: people's tokens go only to Telegram and to their own hosting account.
 
 **In development.** The app doesn't exist yet. What works today is the installer behind it, as a command for a computer:
 it installs, updates, checks and removes a bot in your own free Cloudflare account. See
 [docs/INSTALL.md](docs/INSTALL.md).
+
+## How it works
+
+1. You create a bot with BotFather in Telegram, and a token in your own Cloudflare account.
+2. The installer puts the bot's code, its database and the bot token into that account, and connects it to Telegram.
+3. It gives you a link that works once. Whoever opens it first owns the bot, and everybody else is refused.
+
+An update keeps the owner and the data. "Check code" compares the code that is running with the published code, byte for
+byte. Removing a bot deletes its program and its data from your account.
 
 ## What is in here
 
@@ -17,6 +28,7 @@ it installs, updates, checks and removes a bot in your own free Cloudflare accou
 | `shared/adapter/` | Makes bots written for Telegram Serverless run on Cloudflare |
 | `shared/access/` | Lets only the owner use a bot |
 | `experiments/` | The first experiments, kept as they were |
+| `tests/` | Tests for all of this |
 | `docs/` | [How to install a bot](docs/INSTALL.md) and [what we found out](docs/FINDINGS.md) |
 
 [Hello World](https://github.com/opentgbots/hello-world) is the reference bot and the template for new ones.
@@ -28,6 +40,16 @@ You need Node.js 22.15 or newer, and nothing else.
     npm test                   # on this computer
     npm run test:cloudflare    # the shared code, in a Cloudflare test account
     npm run test:installer     # the installer, in a Cloudflare test account
+
+GitHub runs the first of them after every change.
+
+## Taking part
+
+Questions and ideas are welcome as [issues](https://github.com/opentgbots/app/issues). Before you change something, read
+[CONTRIBUTING.md](CONTRIBUTING.md). If you find a security problem, please follow [SECURITY.md](SECURITY.md) instead of
+opening an issue.
+
+OpenTgBots is an independent project. It isn't connected to Telegram or Cloudflare.
 
 ## Licence
 

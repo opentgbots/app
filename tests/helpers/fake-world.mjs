@@ -5,7 +5,7 @@
  * the fake Cloudflare starts the real shared code (createStart) with a real SQLite database. Only the bot's own
  * function is replaced, by one that writes down what it receives.
  *
- * It is written from Cloudflare's documentation and from what we saw in phase 0. It can't prove that Cloudflare
+ * It is written from Cloudflare's documentation and from what we saw in the experiments. It can't prove that Cloudflare
  * behaves like this; tests/live/installer.mjs does that.
  */
 
@@ -28,6 +28,7 @@ export function fakeWorld() {
     databases: new Map(), // name -> { uuid, name, d1 }
     webhook: {}, // what Telegram was told with setWebhook
     revoked: false, // true: Telegram no longer knows the bot token
+    botToken: BOT_TOKEN, // the token that Telegram accepts; BotFather can replace it
     heard: [], // the texts that reached the bot's own function
     calls: [], // every web request, as "METHOD address"
     slow: 0, // so many requests to a public address fail before it works
@@ -40,7 +41,7 @@ export function fakeWorld() {
   function telegram(url, options) {
     const [, token, method] = url.match(/bot([^/]+)\/(\w+)$/);
     const parameters = options.body ? JSON.parse(options.body) : {};
-    if (world.revoked || token !== BOT_TOKEN) return Response.json({ ok: false, error_code: 401, description: 'Unauthorized' });
+    if (world.revoked || token !== world.botToken) return Response.json({ ok: false, error_code: 401, description: 'Unauthorized' });
     const answers = {
       getMe: () => ({ id: 1000, is_bot: true, username: 'invented_bot' }),
       getWebhookInfo: () => ({ url: world.webhook.url ?? '', pending_update_count: 0 }),

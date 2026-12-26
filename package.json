@@ -1,5 +1,8 @@
 {
   "name": "opentgbots-app",
+  "description": "Install Telegram bots into your own Cloudflare account",
+  "homepage": "https://github.com/opentgbots/app",
+  "repository": { "type": "git", "url": "git+https://github.com/opentgbots/app.git" },
   "private": true,
   "license": "GPL-3.0-or-later",
   "type": "module",

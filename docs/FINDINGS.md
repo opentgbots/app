@@ -1,9 +1,9 @@
 # Findings
 
-What the experiments showed. The plan says what we do because of them; this file says what we saw.
+What we saw when we tried things on the real Cloudflare and Telegram. It explains why the code is the way it is.
 It contains no tokens, account numbers, bot names or public addresses.
 
-## Phase 0: experiments 1 to 4 (26 December 2026)
+## Can it work at all? Experiments 1 to 4 (26 December 2026)
 
 Tested with a new Cloudflare account on the free plan, on which nobody had opened the Workers pages, and with a
 new Telegram test bot. The scripts ran on Linux with Node 22 and no extra packages.
@@ -38,7 +38,7 @@ What we learned:
 - **The name `sdk` doesn't work as it is.** Cloudflare accepts a module called `sdk`, but looks for it next to
   the file that imports it. `import … from 'sdk'` inside `tgcloud/handlers/` therefore fails with error 10021
   ("Module not found"). The same goes for `sdk/db`. Two ways around it work:
-  - **Rewriting** the import lines, as the plan foresaw. The real test bot used this.
+  - **Rewriting** the import lines, as we had first intended. The first test bot used this.
   - **Forwarding modules**: a one-line module called `sdk` in each folder that needs it, which passes
     everything on from the real one. The bot's own files stay untouched. Tested in `exp1a-module-names.mjs`
     only.
@@ -91,7 +91,9 @@ What we learned:
 
 - Signing up with a GitHub account worked straight away: no card and no e-mail check.
 - Setting a password later needed a confirmation by e-mail.
-- **Not tested: signing up with an e-mail address**, which is what most people without a GitHub account would do.
+- Signing up with an e-mail address opened the main page straight away. A banner asked to confirm the address with a link
+  sent by e-mail, before all functions could be used. The person did that before installing a bot, so we don't know
+  whether an install works without it.
 
 ## Repeating the experiments
 
@@ -109,7 +111,7 @@ an account whose Workers pages were never opened.
 8. `node experiments/exp1b-bot.mjs update`, then `node experiments/exp4-check-code.mjs v2`, and write to the bot.
 9. `node experiments/exp1b-bot.mjs remove`
 
-## Session 2: the shared parts on Cloudflare (26 December 2026)
+## The shared code on Cloudflare (26 December 2026)
 
 `npm run test:cloudflare` installs a small bot with an invented bot token in the test account, plays Telegram, and
 removes everything again. The adapter, the access check and the owner link behaved as in the local tests.
@@ -125,9 +127,8 @@ removes everything again. The adapter, the access check and the owner link behav
 - **A bot that computes for too long is stopped, and Telegram would then repeat the message.** Cloudflare answered with
   status 503. With the number of each message written down first, the repeated message didn't reach the bot, and of three
   copies arriving at once, exactly one was handled.
-- Not tested: a real person writing to the real bot. That comes with the installer, in session 3.
 
-## Session 3: the installer (26 December 2026)
+## The installer (26 December 2026)
 
 `npm run test:installer` runs the installer against the test Cloudflare account and plays Telegram itself. After that,
 the command installed, checked, updated and removed Hello World with the real test bot.
@@ -149,8 +150,7 @@ the command installed, checked, updated and removed Hello World with the real te
   `workers/tag`, so "Check code" can tell a change by somebody from a bot installed with an older OpenTgBots.
 - **Removal with the real bot:** the cleanup program disconnected it, and Telegram confirmed that no address was left. Update,
   check and removal ran with a token file that didn't contain the bot token.
-- Not tested yet: a person opening the owner link of the real bot, a Cloudflare account signed up with an e-mail address, and
-  what Cloudflare answers when a public name is already taken.
+- Not tested yet: what Cloudflare answers when a public name is already taken.
 
 ### The first person to follow the steps
 
@@ -161,3 +161,4 @@ the command installed, checked, updated and removed Hello World with the real te
   first bot in the first account. The command now stops and asks if there are several files, and always says which one it uses.
 - After that, the install worked on a second, new Cloudflare account that was signed up with an e-mail address. The person
   opened the owner link of both bots. Each bot greeted its owner and counted the messages.
+- A friend wrote to the bot and opened the used owner link. Both times the bot answered that it wasn't theirs.

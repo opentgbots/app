@@ -17,7 +17,7 @@ export function fakeD1() {
       if (values.includes(undefined)) throw new Error('D1_TYPE_ERROR: undefined is not supported');
       const prepared = database.prepare(sql);
       // Our SQL writes ?1, ?2 …; Node wants an object with those names. Node passes numbers on as decimals,
-      // exactly like D1. That matters: it is how the "2.0" problem from phase 0 would show up here.
+      // exactly like D1. That matters: it is how the "2.0" problem from docs/FINDINGS.md would show up here.
       const named = Object.fromEntries(values.map((value, i) => [`?${i + 1}`, value]));
       const results = prepared.all(named).map((row) => ({ ...row }));
       // changes() is SQLite's own count of the rows that the last writing statement changed.

@@ -1,6 +1,6 @@
 /**
  * A tiny stand-in for Telegram Serverless' `sdk`, running on Cloudflare. It has only what the test bot
- * needs; the real adapter is written in phase 1.
+ * needs; the real adapter is in shared/adapter/.
  *
  * What the functions must do: https://core.telegram.org/bots/serverless
  */

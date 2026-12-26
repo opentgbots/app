@@ -1,6 +1,6 @@
 /**
  * The installer: puts bots into a person's own Cloudflare account, updates them, checks their code and removes
- * them. It follows "Install, update and removal rules" in the plan.
+ * them.
  *
  * Every step can be repeated. If the phone loses its connection halfway, the person simply starts the same thing
  * again, and it goes on with whatever is already there.

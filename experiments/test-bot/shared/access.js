@@ -1,6 +1,6 @@
 /**
  * The access check: decides who is writing before any code of the bot runs.
- * This is a test version; the real one is written in phase 1.
+ * This is a test version; the real one is in shared/access/.
  */
 
 /** The fingerprint (SHA-256) of a text. It is easy to compute, but can't be turned back into the text. */

@@ -263,6 +263,20 @@ test('after a removal that couldn\'t reach Telegram, the bot can be installed ag
   assert.equal(await world.open(1, link), 'claimed');
 });
 
+test('after a token leaked, installing with the new one keeps the owner and the data', async () => {
+  const world = fakeWorld();
+  const installer = installerFor(world);
+  const { link } = await installer.install(bot('1.0.0', [currency]), { botToken: BOT_TOKEN, answers: { currency: 'USD' } });
+  await world.open(1, link);
+  world.botToken = '1000:new-token'; // the same bot, so the number in front stays
+  await assert.rejects(installer.install(bot('1.0.0', [currency]), { botToken: BOT_TOKEN }), code('bot-token'));
+  assert.equal((await installer.install(bot('1.0.0', [currency]), { botToken: world.botToken })).link, null);
+  assert.equal(await world.write(1, 'hello'), 'owner');
+  assert.equal(await stored(world, 'setup:currency'), '"USD"');
+  // The bot on Cloudflare has the new token as well: only with that one can it disconnect itself.
+  assert.deepEqual(await installer.remove('test-bot'), { telegram: 'disconnected' });
+});
+
 test('mistakes are explained before anything is created, and never show a token', async () => {
   const wrongToken = 'not-the-right-token';
   const tries = [
