@@ -1,0 +1,40 @@
+# --- Secrets -----------------------------------------------------------------
+# Real tokens live outside every repo, in ~/.config/opentgbots/secrets.env.
+# These patterns are a second safety net, in case a copy ever lands here.
+.env
+.env.*
+*.env
+secrets*
+*.pem
+*.key
+*.keystore
+*.jks
+
+# --- What the experiments leave behind ----------------------------------------
+# Names and ids of the test programs on Cloudflare. Not secret, but they belong
+# to one test account and mean nothing to anyone else.
+experiments/.state/
+
+# --- Dependencies and build output --------------------------------------------
+node_modules/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+
+# --- Expo / React Native / Android (from phase 2 on) --------------------------
+.expo/
+/android/
+/ios/
+*.apk
+*.aab
+
+# --- Logs, editors and operating systems --------------------------------------
+*.log
+.DS_Store
+.vscode/*
+!.vscode/extensions.json
+.idea/
+
+# --- Claude Code: personal settings stay on this computer ---------------------
+.claude/settings.local.json
