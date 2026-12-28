@@ -13,6 +13,7 @@
  *
  * References:
  *   https://core.telegram.org/bots/api#setmysettings
+ *   https://core.telegram.org/bots/api#setmyname
  *   https://developers.cloudflare.com/fundamentals/oauth/create-an-oauth-client/
  */
 
@@ -25,6 +26,12 @@ import { UPDATES } from './server.js';
 
 /** The program's name on Cloudflare, and the name that people see on the "Authorize" page during the test. */
 const NAME = 'otb-botshelf';
+/** What people read in Telegram: the bot's name, the text in the empty chat, and the text in its profile. */
+const TEXTS = [
+  ['Name', 'name', 'Open-Source Bots'],
+  ['Description', 'description', 'Pick an open-source bot and get your own private copy of it. No coding needed.\n\nPress "Start" to open your Bot Shelf.'],
+  ['ShortDescription', 'short_description', 'Your own private copies of open-source bots. No coding needed.'],
+];
 /** The same two permissions as in experiment 8: programs and databases. */
 const SCOPES = ['workers-scripts.write', 'd1.write'];
 
@@ -114,7 +121,11 @@ async function install() {
 
   await telegram('setWebhook', { url: `${origin}/telegram`, secret_token: webhookSecret, allowed_updates: UPDATES });
   await telegram('setChatMenuButton', { menu_button: { type: 'web_app', text: 'Open', web_app: { url: `${origin}/` } } });
-  say('ok  Telegram knows where to find it');
+  // Telegram allows only few changes of these texts per day, so we change only what is different.
+  for (const [method, field, text] of TEXTS) {
+    if ((await telegram(`getMy${method}`))[field] !== text) await telegram(`setMy${method}`, { [field]: text });
+  }
+  say('ok  Telegram knows where to find it, and what it is called');
 
   // Creating bots for people has to be switched on. Telegram documents a call for that; BotFather is the other way.
   if (!(await telegram('getMe')).can_manage_bots) await telegram('setMySettings', { can_manage_bots: true }).catch((error) => say(error.message));

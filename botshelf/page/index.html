@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>BotShelf</title>
+  <title>Open-Source Bots</title>
   <link rel="stylesheet" href="/page/page.css">
   <!-- Telegram's own helper. It tells the page who is looking, and opens Telegram's windows. -->
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
@@ -21,8 +21,8 @@
 
     <!-- Visible from the first moment, before any code has run. -->
     <section id="loading">
-      <h1>Your bots</h1>
-      <p class="hint">Looking at your shelf…</p>
+      <h1>Bot Shelf</h1>
+      <p class="hint">Looking for your bots…</p>
       <div class="shelf"><div class="ghost"></div><div class="ghost"></div></div>
     </section>
 
@@ -32,15 +32,16 @@
       <div class="card">
         <h2>First, a home for your bots</h2>
         <p>Your bots live in an account at Cloudflare, a company that runs programs on the internet. The account is free, and it belongs to you.</p>
-        <p>On the next page, sign in or sign up, then press "Authorize". This allows BotShelf to put programs and databases into your account.</p>
+        <p>On the next page, sign in or sign up, then press "Authorize". This allows Open-Source Bots to put programs and databases into your account.</p>
+        <p>Been here before? Use the same Cloudflare account, and your Bot Shelf comes back.</p>
         <button id="allow">Continue to Cloudflare</button>
-        <p class="hint">Test version: for now, Cloudflare lets in only the makers of BotShelf.</p>
+        <p class="hint">Test version: for now, Cloudflare lets in only the makers of this bot. It refuses everybody else after the sign-in.</p>
       </div>
       <div class="card later">
         <h2>No account of your own? <span class="tag">Maybe later</span></h2>
         <p>One day, we may offer to run your bots for you. You can't choose this yet. If it comes, your bot's data would be with us instead of with you, and you would see a full list of it before you decide.</p>
       </div>
-      <button class="link to-stored">What BotShelf stores</button>
+      <button class="link to-stored">What we store</button>
     </section>
 
     <section id="waiting" class="middle" hidden>
@@ -53,10 +54,10 @@
     </section>
 
     <section id="home" hidden>
-      <h1>Your bots</h1>
+      <h1>Bot Shelf</h1>
       <p id="count" class="hint"></p>
       <div id="shelf" class="shelf"></div>
-      <button class="link to-stored">What BotShelf stores</button>
+      <button class="link to-stored">What we store</button>
       <button id="forget" class="link">Forget my Cloudflare access</button>
     </section>
 
@@ -66,7 +67,7 @@
         <div class="head"><span id="add-robot"></span><div><h2 id="add-name"></h2><p id="add-about"></p></div></div>
         <p id="add-stores" class="hint"></p>
         <button id="create">Create my bot</button>
-        <p class="hint">Telegram creates it for you, and it belongs to you. Good to know: BotShelf's makers could also control a bot that is created this way. We don't do that.</p>
+        <p class="hint">Telegram creates it for you, and it belongs to you. Good to know: we, the makers of Open-Source Bots, could also control a bot that is created this way. We don't do that.</p>
         <details>
           <summary>I don't want that to be possible</summary>
           <p>Create a bot in <a id="botfather" href="https://t.me/BotFather">BotFather</a> and paste its token here.</p>
@@ -98,7 +99,7 @@
     </section>
 
     <section id="stored" hidden>
-      <h1>What BotShelf stores</h1>
+      <h1>What we store</h1>
       <div id="record"></div>
     </section>
   </main>

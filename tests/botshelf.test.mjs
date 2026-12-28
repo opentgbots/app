@@ -267,6 +267,7 @@ test('from "Authorize" back into the chat, then renew and forget', async () => {
   // Cloudflare sends the browser to our server, which sends the code into the chat of the right person.
   const page = await (await visit(`/back?code=code&state=${link.searchParams.get('state')}`)).text();
   assert.match(page, /goes on by itself/);
+  assert.ok(!page.includes('BotShelf'), 'people see only the name Open-Source Bots');
   assert.equal(calls[0].sent.chat_id, 1);
   const back = buttonOf(calls[0]).searchParams;
 

@@ -1,5 +1,5 @@
 /**
- * The page that opens inside Telegram: the shelf with the person's bots, and everything one can do with them.
+ * The page that opens inside Telegram: the "Bot Shelf" with the person's bots, and everything one can do with them.
  *
  * All the work happens here, on the person's phone: the page runs the same installer as the command for computers. This is
  * a test version, so there is only one bot to pick, Hello World.
@@ -111,6 +111,28 @@ function onPress(id, work) {
   }));
 }
 
+/**
+ * Ask "Are you sure?" in Telegram's own window.
+ * @param {string} title up to 64 characters
+ * @param {string} message up to 256 characters
+ * @param {string} yes the text on the red button
+ * @returns {Promise<boolean>}
+ */
+const isSure = (title, message, yes) => new Promise((done) => {
+  telegram.showPopup({ title, message, buttons: [{ id: 'yes', type: 'destructive', text: yes }, { type: 'cancel' }] }, (pressed) => done(pressed === 'yes'));
+});
+
+/** Do something that must not stop halfway. If the person closes the page meanwhile, Telegram asks whether they mean it. */
+async function guarded(work) {
+  const can = telegram.isVersionAtLeast('6.2');
+  if (can) telegram.enableClosingConfirmation();
+  try {
+    return await work();
+  } finally {
+    if (can) telegram.disableClosingConfirmation();
+  }
+}
+
 // --- The access to Cloudflare ----------------------------------------------------------------------------------------
 
 /** Show the first page, with a fresh link. It is prepared early: phones open a new window only directly after a press. */
@@ -180,10 +202,10 @@ part('stop').addEventListener('click', () => show('access'));
 // --- The shelf ---------------------------------------------------------------------------------------------------------
 
 /** One place on the shelf. */
-function placeOnShelf({ place, username, version }) {
+function placeOnShelf({ place, username, version, leaving }) {
   const button = document.createElement('button');
-  const state = make('small', version ? 'Looking…' : 'Not finished', `state ${version ? '' : 'bad'}`);
-  button.append(robot(place), make('strong', version ? `@${username}` : 'Unfinished bot'), state);
+  const state = make('small', version ? 'Looking…' : leaving ? 'Half removed' : 'Half installed', `state ${version ? '' : 'bad'}`);
+  button.append(robot(place), make('strong', version ? `@${username}` : 'Unfinished'), state);
   button.addEventListener('click', () => openBot(place));
   // Ask the bot itself whether it is running. The shelf is already visible meanwhile.
   if (version) {
@@ -200,7 +222,7 @@ function placeOnShelf({ place, username, version }) {
 /** Show the shelf with the bots that we know of. */
 function showShelf() {
   const plus = document.createElement('button');
-  plus.append(make('span', '+', 'plus'), make('strong', 'Add a bot'), make('small', bots.length ? 'There is room for more' : 'Your shelf is still empty'));
+  plus.append(make('span', '+', 'plus'), make('strong', 'Add a bot'), make('small', bots.length ? 'There is room for more' : 'Your Bot Shelf is empty'));
   plus.addEventListener('click', () => { say(''); show('add'); });
   const last = document.createElement('div');
   last.append(plus);
@@ -220,19 +242,20 @@ async function openShelf() {
 function openBot(place) {
   say('');
   chosen = bots.find((one) => one.place === place);
-  const { username, version, id } = chosen;
+  const { username, version, id, leaving } = chosen;
   const newer = version && id === bot.description.id && isOlder(version, bot.description.version);
   part('bot-robot').replaceChildren(robot(place));
-  part('bot-name').textContent = version ? `@${username}` : 'Unfinished bot';
+  part('bot-name').textContent = version ? `@${username}` : 'Unfinished';
   part('bot-line').textContent = version ? `${bot.description.name}, version ${version}${newer ? `. Version ${bot.description.version} is available` : ''}`
-    : 'Its installation or removal stopped halfway. Remove it, then add it again.';
+    : leaving ? 'Its removal was interrupted. Press "Remove" to finish it.'
+      : 'Its installation was interrupted. Remove it, then add it again.';
   for (const one of ['open', 'check', 'update']) part(one).hidden = !version;
   show('bot');
 }
 
 function goBack() {
   say('');
-  // "What BotShelf stores" can also be opened before there is any access.
+  // "What we store" can also be opened before there is any access.
   if (accessToken) showShelf();
   else show('access');
 }
@@ -274,10 +297,9 @@ async function installWith(botToken, fromLetter = false) {
   const title = 'Your bot is moving in';
   showProgress(title, names[0]);
   show('making');
-  if (telegram.isVersionAtLeast('6.2')) telegram.enableClosingConfirmation(); // "Do you really want to close this?"
   try {
-    const { username, link } = await inAccount((installer) => installer.install(bot, { botToken, place }),
-      (step) => showProgress(title, names[names.indexOf(step) + 1]));
+    const { username, link } = await guarded(() => inAccount((installer) => installer.install(bot, { botToken, place }),
+      (step) => showProgress(title, names[names.indexOf(step) + 1])));
     if (link) links.set(place, link);
     if (fromLetter) letters.done('bot');
     bots = [...bots.filter((one) => one.place !== place), { place, id: bot.description.id, version: bot.description.version, username }];
@@ -292,8 +314,6 @@ async function installWith(botToken, fromLetter = false) {
     }
     again = () => installWith(botToken, fromLetter);
     throw error;
-  } finally {
-    if (telegram.isVersionAtLeast('6.2')) telegram.disableClosingConfirmation();
   }
 }
 onPress('retry', () => again());
@@ -340,16 +360,17 @@ onPress('check', async () => {
 });
 
 onPress('update', async () => {
-  const { from, to } = await inAccount((installer) => installer.update(bot, { place: chosen.place }));
+  say('Updating. This can take a minute. Please keep this page open.');
+  const { from, to } = await guarded(() => inAccount((installer) => installer.update(bot, { place: chosen.place })));
   chosen.version = to;
   openBot(chosen.place);
   say(from === to ? `Version ${to} is the newest one. It is installed again.` : `Updated from ${from} to ${to}.`, 'good');
 });
 
 onPress('remove', async () => {
-  const sure = await new Promise((done) => { telegram.showConfirm('Delete this bot\'s program and all its data? This can\'t be undone.', done); });
-  if (!sure) return;
-  const { telegram: result } = await inAccount((installer) => installer.remove(chosen.place));
+  if (!await isSure('Are you sure?', 'This deletes the bot\'s program and all its data. It can\'t be undone.', 'Remove')) return;
+  say('Removing. This can take a minute. Please keep this page open.');
+  const { telegram: result } = await guarded(() => inAccount((installer) => installer.remove(chosen.place)));
   links.delete(chosen.place);
   await openShelf();
   say(result === 'failed' ? 'Deleted, but Telegram couldn\'t be told. That does no harm.'
@@ -359,10 +380,12 @@ onPress('remove', async () => {
 // --- Access and record ---------------------------------------------------------------------------------------------------
 
 onPress('forget', async () => {
+  if (!await isSure('Are you sure?', 'Your bots keep running. But without Cloudflare, you can\'t see your Bot Shelf, and you can\'t change your bots from '
+    + 'here. To get everything back, just continue to the same Cloudflare account again.', 'Forget')) return;
   const ended = await access.forget();
   await askForAccess();
-  say(ended ? 'Cloudflare has ended BotShelf\'s access. Your bots go on working.'
-    : 'This phone has forgotten the access, but Cloudflare didn\'t confirm. You can end it in your Cloudflare profile.', ended ? 'good' : 'bad');
+  say(ended ? 'The access has ended, and your bots keep running. To see your Bot Shelf again, continue to Cloudflare.'
+    : 'Your bots keep running. This phone has forgotten the access, but Cloudflare didn\'t confirm. You can end it in your Cloudflare profile.', ended ? 'good' : 'bad');
 });
 
 for (const { title, lines } of RECORD) {

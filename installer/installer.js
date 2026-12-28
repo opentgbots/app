@@ -466,8 +466,9 @@ export function createInstaller({
    * We look at the databases: an install makes the database first, and a removal deletes it last. So whatever has a
    * program but no database isn't a bot, for example BotShelf itself, which a test installs into the same account.
    *
-   * @returns {Promise<{ place: string, id: string | null, version: string | null, username: string | null }[]>} all three
-   *   are null for something half installed or half removed. Installing or removing it again repairs that
+   * @returns {Promise<{ place: string, id: string | null, version: string | null, username: string | null,
+   *   leaving: boolean }[]>} `id`, `version` and `username` are null for something half installed or half removed.
+   *   Installing or removing it again repairs that. `leaving` means that a removal has begun, so only removing makes sense
    */
   async function list() {
     const names = (await cloudflare.listDatabases()).sort();
@@ -479,6 +480,7 @@ export function createInstaller({
         id: tag?.id ?? null,
         version: tag?.version ?? null,
         username: (tag && readConnection(running, 'BOT_USERNAME')) ?? null,
+        leaving: running?.annotations?.['workers/tag'] === CLEANUP,
       };
     }));
   }

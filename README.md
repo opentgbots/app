@@ -4,9 +4,10 @@
 
 OpenTgBots is a free, open-source way for people who never code to install Telegram bots into their own accounts, without
 leaving Telegram. A bot and its data live in its owner's hosting account, and we store no tokens, messages or data.
-[The full record](botshelf/page/stored.js) of what BotShelf keeps, passes on and could do is also shown inside BotShelf.
+[The full record](botshelf/page/stored.js) of what the bot keeps, passes on and could do is also shown inside the bot.
 
-**In development.** [BotShelf](botshelf), the Telegram bot that guides people through this, is a first test version. What
+**In development.** [Open-Source Bots](botshelf), the Telegram bot that guides people through this, is a first test version. In the
+code, it is called BotShelf, after its page with all your bots, the Bot Shelf. What
 works today is the installer behind it, as a command for a computer. With the command, tokens go only to Telegram and to
 your own hosting account. It installs, updates, checks and removes a bot in your own free Cloudflare account. See
 [docs/INSTALL.md](docs/INSTALL.md).
@@ -24,9 +25,9 @@ byte. Removing a bot deletes its program and its data from your account.
 
 | Folder | What it is |
 | --- | --- |
-| `installer/` | Installs, updates, checks and removes bots. BotShelf's page uses the same code |
+| `installer/` | Installs, updates, checks and removes bots. The page in `botshelf/` uses the same code |
 | `command/` | The command around it, for a computer |
-| `botshelf/` | BotShelf: the Telegram bot, the page that opens in it, and a small server |
+| `botshelf/` | Open-Source Bots: the Telegram bot, the page that opens in it, and a small server |
 | `shared/contract/` | [The bot contract](shared/contract/CONTRACT.md): what a bot must look like, and a checker |
 | `shared/adapter/` | Makes bots written for Telegram Serverless run on Cloudflare |
 | `shared/access/` | Lets only the owner use a bot |

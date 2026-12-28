@@ -56,7 +56,7 @@ test('install: the owner gets in, strangers don\'t, and the link works once', as
   assert.equal(await world.open(2, link), 'stranger');
   assert.equal(await world.write(1, 'hello'), 'owner');
   assert.deepEqual(world.heard, ['/start', 'hello']);
-  assert.deepEqual(await installer.list(), [{ place: 'test-bot', id: 'test-bot', version: '1.0.0', username: 'invented_bot' }]);
+  assert.deepEqual(await installer.list(), [{ place: 'test-bot', id: 'test-bot', version: '1.0.0', username: 'invented_bot', leaving: false }]);
 
   // The settings that protect people: no logs, no public old versions, and a secret for Telegram.
   const { settings } = world.programs.get('otb-test-bot');
@@ -184,7 +184,7 @@ test('an update needs no bot token, keeps the owner and asks only new questions'
   await assert.rejects(installer.update(next), (error) => code('answers')(error) && /Which limit\?/.test(error.message));
   await assert.rejects(installer.update(next, { answers: { limit: '5' } }), code('answers')); // a text, not a number
   await assert.rejects(installer.update(next, { answers: { limit: 5, other: 1 } }), code('answers'));
-  assert.deepEqual(await installer.list(), [{ place: 'test-bot', id: 'test-bot', version: '1.9.0', username: 'invented_bot' }]); // nothing has changed yet
+  assert.deepEqual(await installer.list(), [{ place: 'test-bot', id: 'test-bot', version: '1.9.0', username: 'invented_bot', leaving: false }]); // nothing has changed yet
 
   assert.deepEqual(await installer.update(next, { answers: { limit: 5 } }), { from: '1.9.0', to: '1.10.0' });
   assert.equal(await world.write(1, 'hello'), 'owner');
@@ -201,7 +201,7 @@ test('code that Cloudflare refuses leaves the old version running', async () => 
   const broken = bot('1.1.0', [], { 'tgcloud/lib/bad.js': 'BROKEN' });
   await assert.rejects(installer.update(broken), code('bad-bot'));
   assert.equal(await world.write(1, 'hello'), 'owner');
-  assert.deepEqual(await installer.list(), [{ place: 'test-bot', id: 'test-bot', version: '1.0.0', username: 'invented_bot' }]);
+  assert.deepEqual(await installer.list(), [{ place: 'test-bot', id: 'test-bot', version: '1.0.0', username: 'invented_bot', leaving: false }]);
 });
 
 test('check code notices every kind of difference', async () => {

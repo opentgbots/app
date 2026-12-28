@@ -296,5 +296,15 @@ tried as well, and couldn't get in.
 - **Right after an update, some data centres still answer with the old version.** Our own check stumbled over this. The setup
   script now waits until everybody names the new version.
 
-Still to try on a phone: the improved page, "Update" and "Forget", and what BotShelf can still do after the owner has revoked the
-new bot's token.
+### The second time on the iPhone (28 December 2026)
+
+- The signs of progress helped. Afterwards, the account showed that a bot had been installed and updated twice from the phone.
+- **A removal had stopped halfway.** The cleanup program was in place, but the bot's program and data were still there. The same
+  removal through the real server takes 8 seconds, so the page was probably closed too early. It now asks before it closes
+  during an update or a removal, and the shelf says "Half removed" and how to finish it.
+- **"Forget" needed a question first.** Without the access, the page can't show any bots, which looks as if they were gone.
+- The bot is now called Open-Source Bots, and its page Bot Shelf. The code and this file still say BotShelf.
+
+`npm run test:botshelf` now also installs, updates and removes a bot through the real server.
+
+Still to try on a phone: what BotShelf can still do after the owner has revoked the new bot's token.

@@ -19,7 +19,7 @@ in `LICENSE` for more details.
 
 - You may use, change and sell this program.
 - If you pass on a changed copy, or let other people use one over the internet, you must offer them its source code. That
-  second part is what the AGPL adds to the better known GPL, and it matters here, because BotShelf runs on a server.
+  second part is what the AGPL adds to the better known GPL, and it matters here, because Open-Source Bots runs on a server.
 - The three MIT folders end up inside every installed bot. Bots may therefore have any licence.
 
 ## Until 28 December 2026

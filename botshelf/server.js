@@ -1,6 +1,9 @@
 /**
  * BotShelf's server: the bot that people talk to, the page that opens inside Telegram, and the relay.
  *
+ * People see the name "Open-Source Bots", and "Bot Shelf" is the page with all their bots. In the code, the whole thing is
+ * called BotShelf.
+ *
  * It runs on Cloudflare and has no database. What it keeps in memory for a few minutes is explained in mailbox.js. This is
  * a test version (phase 2, session 5).
  *
@@ -101,7 +104,7 @@ export function createServer(files, send = (...call) => fetch(...call)) {
       const note = await writeNote('bot', [bot.id, message.from.id], NOTE_SECONDS, env.BOT_TOKEN);
       await deliver(env, origin, message.from.id, 'bot', { note }, `@${bot.username} is yours. It can't do anything yet.`);
     } else if (message?.chat.type === 'private') {
-      await sendButton(env, origin, message.chat.id, 'Pick a bot, and get your own private copy of it.', 'Open BotShelf');
+      await sendButton(env, origin, message.chat.id, 'Pick a bot, and get your own private copy of it.', 'Open Bot Shelf');
     } else if (change) {
       // Telegram sends this for a new bot, a new token and a new owner, without saying which. This message exists only in
       // the test version: it shows us what we still hear after the owner has revoked the token (experiment 10).
@@ -128,7 +131,7 @@ export function createServer(files, send = (...call) => fetch(...call)) {
     if (person && url.searchParams.get('code')) {
       await deliver(env, origin, person, 'sign-in', { code: url.searchParams.get('code'), state }, 'Cloudflare said yes.');
       title = 'Done';
-      text = 'Go back to Telegram. BotShelf goes on by itself.';
+      text = 'Go back to Telegram. The page there goes on by itself.';
     } else if (person) {
       await mailbox(env, person, 'sign-in', 'PUT', { refused: true, state });
       title = 'Nothing has changed';
@@ -136,7 +139,7 @@ export function createServer(files, send = (...call) => fetch(...call)) {
     }
     // This page runs no code at all, so the rule allows nothing but our own style sheet.
     return new Response(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
-<title>BotShelf</title><link rel="stylesheet" href="/page/page.css"><main class="middle"><h1>${escape(title)}</h1><p>${escape(text)}</p>
+<title>Open-Source Bots</title><link rel="stylesheet" href="/page/page.css"><main class="middle"><h1>${escape(title)}</h1><p>${escape(text)}</p>
 <a class="button" href="https://t.me/${escape(env.BOT_USERNAME)}">Back to Telegram</a></main></html>`, {
       headers: {
         'Content-Type': 'text/html; charset=utf-8',

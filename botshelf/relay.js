@@ -57,7 +57,7 @@ const bodyOf = (request) => (['GET', 'HEAD'].includes(request.method) ? undefine
  * @param {typeof fetch} send makes web requests
  */
 export async function toCloudflare(request, path, search, send) {
-  if (!ALLOWED.some((pattern) => pattern.test(path))) return refuse('BotShelf doesn\'t pass this call on.');
+  if (!ALLOWED.some((pattern) => pattern.test(path))) return refuse('Open-Source Bots doesn\'t pass this call on.');
   return answer(await send(CLOUDFLARE + path + search, {
     method: request.method,
     headers: pick(request.headers, ['Authorization', 'Content-Type']),
@@ -67,7 +67,7 @@ export async function toCloudflare(request, path, search, send) {
 
 /** Pass a call on to the public address of an installed bot. The installer asks there whether the bot is awake. */
 export async function toBot(request, address, send) {
-  if (!BOT_ADDRESS.test(address)) return refuse('BotShelf doesn\'t pass this call on.');
+  if (!BOT_ADDRESS.test(address)) return refuse('Open-Source Bots doesn\'t pass this call on.');
   return answer(await send(address, {
     method: request.method,
     // Cloudflare blocks some programs that don't say who they are, so we send a name.

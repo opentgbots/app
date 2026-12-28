@@ -1,5 +1,5 @@
 /**
- * The complete record of what BotShelf stores, sees and can do. The page shows exactly this text.
+ * The complete record of what Open-Source Bots stores, sees and can do. The page shows exactly this text.
  *
  * This is the only copy. Whoever changes what the server keeps or passes on must change this list in the same step. A test
  * compares it with the server's connections: nothing may be connected that could store something for good.
@@ -7,7 +7,7 @@
 export const RECORD = [
   {
     title: 'On our side, for good: nothing',
-    lines: ['BotShelf has no database. We keep no list of people or bots, and no log of what you do.'],
+    lines: ['Open-Source Bots has no database. We keep no list of people or bots, and no log of what you do.'],
   },
   {
     title: 'On our side, for up to three minutes',
@@ -22,13 +22,13 @@ export const RECORD = [
     lines: [
       'Your access to Cloudflare, with everything that this page does there. Cloudflare doesn\'t let a page do this alone.',
       'Your bot\'s token, while the bot is being installed.',
-      'What you write to BotShelf in the chat. We don\'t read it; we only answer with a button.',
+      'What you write to Open-Source Bots in the chat. We don\'t read it; we only answer with a button.',
     ],
   },
   {
     title: 'With others',
     lines: [
-      'Telegram keeps your chat with BotShelf, as it keeps every chat.',
+      'Telegram keeps your chat with Open-Source Bots, as it keeps every chat.',
       'Our server runs at Cloudflare too. As every host does, Cloudflare sees that somebody has visited it.',
     ],
   },
@@ -38,11 +38,11 @@ export const RECORD = [
   },
   {
     title: 'In your own Cloudflare account',
-    lines: ['Your bots, their data and their tokens. BotShelf gets in only while you use this page.'],
+    lines: ['Your bots, their data and their tokens. Open-Source Bots gets in only while you use this page.'],
   },
   {
     title: 'What we could do, and don\'t',
-    lines: ['Telegram lets the maker of BotShelf fetch the token of every bot that was created here with one tap, at any time. '
+    lines: ['Telegram lets us, the makers of Open-Source Bots, fetch the token of every bot that was created here with one tap, at any time. '
       + 'Whoever has the token controls the bot. If you don\'t want that, create the bot in BotFather.'],
   },
   {

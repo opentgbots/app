@@ -3,13 +3,17 @@
  *
  *   node tests/live/botshelf.mjs
  *
- * It leaves nothing behind, and it prints no address and no token. What it can't check are Telegram's own windows, such as
+ * It installs a small bot through the real server and removes it again, which takes about a minute. It leaves nothing
+ * behind, and it prints no address and no token. What it can't check are Telegram's own windows, such as
  * the one that creates a bot. Those need a real person with a phone.
  */
 
 import { createHmac } from 'node:crypto';
 import { packBotShelf } from '../../botshelf/package.mjs';
+import { createSend } from '../../botshelf/page/send.js';
+import { readShared } from '../../command/files.mjs';
 import { CLOUDFLARE, TELEGRAM, USUAL_FILE, readTokenFile } from '../../command/tokens.mjs';
+import { createInstaller, placeFor } from '../../installer/installer.js';
 
 const { get, redact } = readTokenFile(USUAL_FILE);
 
@@ -75,6 +79,40 @@ await Promise.all([
     check('it passes calls on to Cloudflare', success && result.length === 1, response.status);
   },
 
+  /** The whole life of a bot, in the way the page does it: every call to Cloudflare goes through the real server. */
+  async function life() {
+    let webhook = '';
+    // Telegram is played by us, with an invented bot, so no real bot is involved.
+    const telegramForPage = (address, { body }) => {
+      const method = address.split('/').at(-1);
+      if (method === 'setWebhook') webhook = body.get('url');
+      return Response.json({ ok: true, result: { getMe: { id: 1, username: 'invented_bot' }, getWebhookInfo: { url: webhook }, setWebhook: true }[method] });
+    };
+    const { forInstaller } = createSend(proofFor(1), async (address, options) => (address.startsWith('/')
+      ? fetch(origin + address, options) : telegramForPage(address, options)));
+    const installer = createInstaller({ cloudflareToken: get(CLOUDFLARE), shared: readShared(), send: forInstaller });
+    const botToken = '1:invented';
+    const place = placeFor('live-page-test', botToken);
+    const bot = {
+      description: { contract: 1, id: 'live-page-test', name: 'Live test', description: 'Only for a test.', version: '1.0.0', access: ['owner'],
+        setup: [], websites: [], stores: [], schedules: {}, reads_all_messages: false },
+      files: { 'tgcloud/handlers/message.js': 'export default () => {};' },
+    };
+    const mine = async () => (await installer.list()).find((one) => one.place === place);
+    try {
+      const { link } = await installer.install(bot, { botToken, place });
+      check('through the server: install', Boolean(link));
+      const [found, awake, { same }] = await Promise.all([mine(), installer.isAwake(place), installer.check(bot, { place })]);
+      check('through the server: it is on the shelf, runs, and has the published code', found?.version === '1.0.0' && awake && same);
+      check('through the server: update', (await installer.update(bot, { place })).to === '1.0.0');
+    } finally {
+      const began = Date.now();
+      const removed = await installer.remove(place).catch((error) => ({ error: error.message }));
+      // The invented token is unknown to the real Telegram. This answer proves that the cleanup program asked there.
+      check(`through the server: remove, in ${Math.round((Date.now() - began) / 1000)} seconds`, removed.reason === 'Unauthorized' && !await mine(), JSON.stringify(removed));
+    }
+  },
+
   async function signIn() {
     const post = async (path, question = {}) => (await ask(path, { method: 'POST', body: JSON.stringify(question) })).json();
     const { clientId, state } = await post('/api/sign-in');
@@ -103,7 +141,7 @@ await Promise.all([
     check('Cloudflare knows the app and refuses an invented code', error === 'invalid_grant', `${answer.status} ${error}`);
     check('Cloudflare lets our page read its answer', allowed === origin, `the header says: ${allowed && allowed.replace(origin, 'our address')}`);
   },
-].map((group) => group()));
+].map((group) => group().catch((error) => check(`${group.name} ran to its end`, false, error.message))));
 
 console.log(failed ? '\nSomething is wrong.' : '\nAll passed.');
 process.exitCode = failed ? 1 : 0;

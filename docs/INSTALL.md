@@ -1,6 +1,6 @@
 # Install a bot from your computer
 
-BotShelf, which does this inside Telegram, isn't ready yet. Until then, one command installs a bot into your own Cloudflare account. These steps
+Open-Source Bots, which does this inside Telegram, isn't ready yet. Until then, one command installs a bot into your own Cloudflare account. These steps
 use Hello World.
 
 You need:
