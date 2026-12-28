@@ -259,11 +259,21 @@ onPress('use-key', async () => {
 
 // --- The shelf ---------------------------------------------------------------------------------------------------------
 
+/**
+ * What kind of bot is it, in words for people? For example "QR Code". For a half installed bot, Cloudflare can't tell us the id,
+ * but its place begins with it, see `placeFor`.
+ */
+function kindOf({ id, place }) {
+  const kind = id ?? place.replace(/-\d+$/, '');
+  return published(kind)?.name ?? kind;
+}
+
 /** One place on the shelf. */
-function placeOnShelf({ place, username, version, leaving }) {
+function placeOnShelf(one) {
+  const { place, username, version, leaving } = one;
   const button = document.createElement('button');
   const state = make('small', version ? 'Looking…' : leaving ? 'Half removed' : 'Half installed', `state ${version ? '' : 'bad'}`);
-  button.append(robot(place), make('strong', version ? `@${username}` : 'Unfinished'), state);
+  button.append(robot(place), make('strong', version ? `@${username}` : 'Unfinished'), make('small', kindOf(one), 'kind'), state);
   button.addEventListener('click', () => openBot(place));
   // Ask the bot itself whether it is running. The shelf is already visible meanwhile.
   if (version) {

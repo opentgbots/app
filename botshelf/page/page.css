@@ -111,6 +111,7 @@ summary { padding: .5rem 0; color: var(--link); cursor: pointer; }
 .shelf button:active .robot { transform: translateY(-5px); }
 .shelf strong, .shelf small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .shelf small { font-size: .78rem; color: var(--hint); }
+.shelf .kind { color: var(--text); }
 .shelf .robot { width: 5.4rem; margin: .35rem 0 -.32rem; transition: transform .15s; }
 .robot { display: block; max-width: 100%; }
 .robot .eye { fill: #fff; }

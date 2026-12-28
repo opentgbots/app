@@ -465,4 +465,6 @@ Computing time of the whole bot on the real Cloudflare, one fresh program for ea
 `npm run test:bots` repeats the tests with the real bots. Tried in a normal browser with a stand-in for Telegram: picking, installing,
 checking and updating both bots, and coming back with "Continue".
 
-**To be confirmed on a phone:** that another phone can scan a code which the installed bot has made.
+**Tried by the owner on a phone (28 December 2026):** they installed the bot from the page into an existing Telegram bot, with that
+bot's token, sent it a link and scanned the code. Everything worked. At their wish, the shelf now also shows under each name what
+kind of bot it is.
