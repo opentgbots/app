@@ -164,4 +164,6 @@ await Promise.all([update, qr, form].map((scene) => scene().catch((error) => che
 const left = await w.listOurs();
 check('nothing of this test is left', [...left.programs, ...left.databases].filter((name) => /^otb-live-(hello|qr)/.test(name)), []);
 say(failures ? `\n${failures} FAILED` : '\nAll passed');
-process.exitCode = failures ? 1 : 0;
+// End here and now. The connections to Cloudflare's reports stay half open, because Cloudflare doesn't answer our goodbye once the
+// program is deleted. Node would wait for them forever.
+process.exit(failures ? 1 : 0);

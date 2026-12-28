@@ -448,7 +448,7 @@ Computing time of the whole bot on the real Cloudflare, one fresh program for ea
 
 | Link | Computing time in ms |
 | --- | --- |
-| 40 letters | 10. The other five reports got lost |
+| 40 letters | 10, and the other five reports got lost. In a second run: 19, 17, 9, 22, 11, 5 |
 | 300 letters | 28, 27, 15, 10, 12, 16 |
 | 500 letters | 18, 12, 8, 11, 5, 5 |
 
