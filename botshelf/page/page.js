@@ -21,9 +21,17 @@ const access = createAccess({ vault, ask, origin: window.location.origin });
 const letters = createLetters(ask);
 
 /** The parts of the page. Exactly one is visible. */
-const PARTS = ['loading', 'access', 'connect', 'waiting', 'home', 'add', 'making', 'bot', 'stored'];
+const PARTS = ['loading', 'access', 'connect', 'waiting', 'home', 'add', 'making', 'bot', 'gone', 'stored'];
 /** From here, "Back" leads to the shelf, or to the first page if there is no access yet. While something is being installed, there is no way back. */
-const WITH_BACK = ['connect', 'add', 'bot', 'stored'];
+const WITH_BACK = ['connect', 'add', 'bot', 'gone', 'stored'];
+
+/**
+ * Opens BotFather at "delete a bot". Telegram documents this link: https://core.telegram.org/api/bots/managed-bots
+ *
+ * We can't delete a bot ourselves. Telegram's list of calls for bots has none for that, not even for a bot that was created
+ * through us, so only its owner can do it.
+ */
+const DELETE_A_BOT = 'https://t.me/BotFather?start=deletebot';
 
 /** The steps of an install in the installer's order, in words for people. */
 const STEPS = {
@@ -254,7 +262,7 @@ function placeOnShelf({ place, username, version, leaving }) {
 function showShelf() {
   const plus = document.createElement('button');
   plus.append(make('span', '+', 'plus'), make('strong', 'Add a bot'), make('small', bots.length ? 'There is room for more' : 'Your Bot Shelf is empty'));
-  plus.addEventListener('click', () => { say(''); show('add'); });
+  plus.addEventListener('click', () => { say(''); part('trouble').hidden = true; show('add'); });
   const last = document.createElement('div');
   last.append(plus);
   part('shelf').replaceChildren(...bots.map(placeOnShelf), last);
@@ -349,7 +357,15 @@ async function installWith(botToken, fromLetter = false) {
 }
 onPress('retry', () => again());
 
+let until = 0; // until when we wait for a new bot, as a time in milliseconds
+/**
+ * "Cancel" while we wait for the new bot. Normally Telegram tells us when its window is closed. If it doesn't, the person
+ * would otherwise sit in front of blocked buttons for minutes.
+ */
+part('stop-creating').addEventListener('click', () => { until = 0; });
+
 onPress('create', async () => {
+  part('trouble').hidden = true;
   if (!telegram.isVersionAtLeast('9.6')) {
     throw new Error('Your Telegram is too old for this. Update it, or use a token from BotFather below.');
   }
@@ -361,10 +377,29 @@ onPress('create', async () => {
   // Two things tell us how it went: Telegram's window says that it was closed, and the letter says that there is a bot.
   // Telegram's documentation isn't clear about what the window reports, so only the letter counts. After the window has
   // closed without success, we still look for a few seconds.
-  let until = Date.now() + 5 * 60_000;
-  telegram.requestChat(id, (sent) => { until = Date.now() + (sent ? 30_000 : 4_000); });
-  const letter = await letters.wait('bot', { goOn: () => Date.now() < until });
-  if (!letter) throw new Error('No bot was created. If you did create one, press "Continue" in the chat.');
+  until = Date.now() + 5 * 60_000;
+  try {
+    telegram.requestChat(id, (sent) => { until = Date.now() + (sent ? 30_000 : 4_000); });
+  } catch {
+    // Telegram's helper allows one window at a time. If it never heard that the last one was closed, it refuses every new
+    // one, until our page is opened again.
+    throw new Error('Telegram thinks that its last window is still open. Please close this page, open it again and try once more.');
+  }
+  // onPress has just blocked all buttons. This one appears only now, and must work.
+  part('creating').hidden = false;
+  part('stop-creating').disabled = false;
+  let letter;
+  try {
+    letter = await letters.wait('bot', { goOn: () => Date.now() < until });
+  } finally {
+    part('creating').hidden = true;
+  }
+  if (!letter) {
+    // We never hear why. The person may have changed their mind, or Telegram has refused. On a phone, Telegram's window was
+    // seen to refuse without a word, so we name the likely reason ourselves.
+    part('trouble').hidden = false;
+    throw new Error('No bot was created. If you did create one, press "Continue" in the chat.');
+  }
   await installWith((await ask('bot-token', { note: letter.note })).token, true);
 });
 
@@ -399,14 +434,21 @@ onPress('update', async () => {
 });
 
 onPress('remove', async () => {
-  if (!await isSure('Are you sure?', 'This deletes the bot\'s program and all its data. It can\'t be undone.', 'Remove')) return;
+  if (!await isSure('Are you sure?', 'This deletes the bot\'s program and all its data. It can\'t be undone. The empty bot stays in Telegram. '
+    + 'We show you afterwards how to delete it there.', 'Remove')) return;
   say('Removing. This can take a minute. Please keep this page open.');
   const { telegram: result } = await guarded(() => inAccount((installer) => installer.remove(chosen.place)));
   links.delete(chosen.place);
-  await openShelf();
-  say(result === 'failed' ? 'Deleted, but Telegram couldn\'t be told. That does no harm.'
-    : 'Deleted. The empty bot stays in Telegram until you delete it in BotFather.', 'good');
+  bots = bots.filter((one) => one.place !== chosen.place);
+  // The last step is the person's, so it gets a page of its own. In a line above the shelf, people overlooked it. For a bot
+  // that was only half installed, we don't know the name.
+  part('gone-name').textContent = chosen.username ? `@${chosen.username}` : 'the bot that you have just removed';
+  part('gone-failed').hidden = result !== 'failed';
+  show('gone');
+  say('The bot\'s program and all its data are deleted.', 'good');
 });
+for (const id of ['delete-bot', 'make-room']) part(id).addEventListener('click', () => telegram.openTelegramLink(DELETE_A_BOT));
+part('gone-done').addEventListener('click', goBack);
 
 // --- Access and record ---------------------------------------------------------------------------------------------------
 

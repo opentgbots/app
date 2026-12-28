@@ -91,10 +91,22 @@
 
     <section id="add" hidden>
       <h1>Add a bot</h1>
+      <!-- Visible after no bot was created. Telegram doesn't tell us why, and sometimes it doesn't tell the person either. -->
+      <div id="trouble" class="card" hidden>
+        <h2>Did Telegram's "Create" button do nothing?</h2>
+        <p>Then you may have too many bots. Telegram allows 20 for each person, or 40 with Telegram Premium. Empty bots count too.</p>
+        <p>Delete one that you no longer need, then try again. If you have fewer bots, try again later.</p>
+        <button id="make-room" class="quiet">Delete a bot in Telegram</button>
+      </div>
       <div class="card">
         <div class="head"><span id="add-robot"></span><div><h2 id="add-name"></h2><p id="add-about"></p></div></div>
         <p id="add-stores" class="hint"></p>
         <button id="create">Create my bot</button>
+        <!-- Visible while Telegram's own window for creating a bot is open. -->
+        <div id="creating" hidden>
+          <p class="hint">Choose a name in Telegram's window. This page goes on by itself.</p>
+          <button id="stop-creating" class="link">Cancel</button>
+        </div>
         <p class="hint">Telegram creates it for you, and it belongs to you. Good to know: we, the makers of Open-Source Bots, could also control a bot that is created this way. We don't do that.</p>
         <details>
           <summary>I don't want that to be possible</summary>
@@ -122,8 +134,25 @@
       <div class="list">
         <button id="check">Check code<small>Is it exactly the published code?</small></button>
         <button id="update">Update<small>Install the newest version. Your data stays.</small></button>
-        <button id="remove" class="danger">Remove<small>Deletes the bot's program and all its data.</small></button>
+        <button id="remove" class="danger">Remove<small>Deletes the bot's program and all its data. Then you delete the empty bot in Telegram.</small></button>
       </div>
+    </section>
+
+    <!-- After a removal. We can't delete the bot in Telegram, only its owner can. -->
+    <section id="gone" hidden>
+      <h1>One step is left</h1>
+      <p>The empty bot is still in Telegram. Only you can delete it there, we can't do it for you.</p>
+      <div class="card">
+        <ol>
+          <li>Press the button below. It opens BotFather, Telegram's own bot for managing bots. If you see "Start", press it.</li>
+          <li>Choose <strong id="gone-name"></strong>.</li>
+          <li>Do what BotFather asks, to confirm.</li>
+        </ol>
+        <button id="delete-bot">Delete it in Telegram</button>
+        <p class="hint">You can also do this later. But Telegram allows only 20 bots for each person, or 40 with Telegram Premium, and empty ones count too.</p>
+      </div>
+      <p id="gone-failed" class="hint">We couldn't tell Telegram that this bot has moved out. That does no harm. If you have already deleted it in Telegram, you are done.</p>
+      <button id="gone-done" class="quiet">Back to my Bot Shelf</button>
     </section>
 
     <section id="stored" hidden>

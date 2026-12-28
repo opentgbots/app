@@ -5,6 +5,11 @@
  * the tests. Use it to look at the page while changing it. Telegram's window for creating a bot always says yes here, and
  * new bots are slow to wake up, as in reality.
  *
+ * To see what happens when no bot is created, open one of these first, in another tab:
+ *   /stage/window/no       the window is closed without a bot
+ *   /stage/window/silent   the window never tells us anything
+ *   /stage/window/yes      back to normal
+ *
  * Usage: node tests/live/stage.mjs, then open http://localhost:8790
  */
 
@@ -25,7 +30,8 @@ const { files } = packBotShelf();
 files['/page/send.js'].text = files['/page/send.js'].text.replace('return send(address, {', 'return send(`/stage/telegram?at=${encodeURIComponent(address)}`, {');
 files['/page/access.js'].text = files['/page/access.js'].text.replaceAll('https://dash.cloudflare.com/oauth2', '/stage/sign-in');
 
-files['/page/page.js'].text = files['/page/page.js'].text.replace('telegram.requestChat(id, ', 'fetch("/stage/new-bot", { method: "POST" }).then(');
+files['/page/page.js'].text = files['/page/page.js'].text.replace('telegram.requestChat(id, ', 'fetch("/stage/new-bot", { method: "POST" }).then((answer) => answer.json()).then(');
+let windowSays = 'yes'; // what Telegram's window for creating a bot does, see the top
 
 let newest = null; // the token of the bot that was created last
 /** Everything on the internet takes a moment. Without this, one would never see the signs that the page is busy. */
@@ -67,8 +73,14 @@ async function stage(url, body) {
     return world.send(url.searchParams.get('at'), { method: 'POST', body: JSON.stringify(fields) });
   }
   // Telegram's window for creating a bot: somebody confirms the name after a moment, and Telegram tells our server.
+  if (url.pathname.startsWith('/stage/window/')) {
+    windowSays = url.pathname.split('/').at(-1);
+    return new Response(`Telegram's window now says: ${windowSays}`);
+  }
   if (url.pathname === '/stage/new-bot') {
     await moment();
+    if (windowSays === 'no') return Response.json(false);
+    if (windowSays === 'silent') return new Promise(() => {}); // an answer that never comes
     const username = `hello_${world.otherBots.size + 1}_bot`;
     newest = world.addBot(username);
     world.slow = 6;

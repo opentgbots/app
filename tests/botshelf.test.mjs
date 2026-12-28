@@ -134,6 +134,27 @@ test('the open page hears of the yes and of the new bot by itself', async () => 
   assert.equal((await look('sign-in')).refused, true);
 });
 
+test('without internet, the page says so in words that people understand', async () => {
+  const broken = [
+    async () => { throw new TypeError('Load failed'); }, // what an iPhone says without internet
+    async () => new Response('<html>Bad gateway</html>', { status: 502 }), // a web page instead of an answer
+  ];
+  for (const send of broken) await assert.rejects(createSend('', send).ask('letter'), { message: /Check your internet connection/ });
+  // A refusal by our own server keeps its own text.
+  const refusal = async () => Response.json({ errors: [{ message: 'expired' }] }, { status: 400 });
+  await assert.rejects(createSend('', refusal).ask('letter'), { message: 'expired' });
+});
+
+test('every part and button that the page\'s code asks for is in the page', () => {
+  const read = (name) => readFileSync(new URL(`../botshelf/page/${name}`, import.meta.url), 'utf8');
+  const [html, code] = [read('index.html'), read('page.js')];
+  const ids = new Set([...html.matchAll(/ id="([^"]+)"/g)].map(([, id]) => id));
+  for (const [, id] of code.matchAll(/(?:part|onPress|show)\('([^']+)'/g)) assert.ok(ids.has(id), id);
+  // Every section must be on the list, or it would never be hidden again.
+  const parts = code.match(/const PARTS = \[(.*)\]/)[1];
+  for (const [, id] of html.matchAll(/<section id="([^"]+)"/g)) assert.ok(parts.includes(`'${id}'`), id);
+});
+
 test('the page waits for the right letter, through bad connections, until it is told to stop', async () => {
   const answers = [new Error('offline'), null, { state: 'old' }, { state: 'new' }];
   let looks = 0;

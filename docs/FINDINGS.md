@@ -334,3 +334,24 @@ it in the Bot API. While writing it, we noticed that the record had left out the
 along.
 
 Updating BotShelf no longer needs the token with the permission "OAuth Client Write".
+
+### Creating too many bots, and deleting them (28 December 2026)
+
+The owner had created many bots while testing. Then Telegram's "Create" button did nothing on the phone. Only Telegram on the
+laptop showed an error message.
+
+- **Telegram limits how many bots a person can own**: 20, or 40 with Telegram Premium. This is in its
+  [settings for apps](https://core.telegram.org/api/config) and in the description of
+  [managed bots](https://core.telegram.org/api/bots/managed-bots). We found nothing in the documentation about creating bots too
+  quickly. So the total is the likely reason, but this is not confirmed: we have not compared it with the message on the laptop.
+- **Our page can't find out why no bot was created.** Telegram reports the same thing for a refusal and for a window that the
+  person closed, and doesn't document any reasons. So the page now names the likely reason itself whenever no bot was created,
+  and opens BotFather at the right place.
+- **Waiting can be cancelled.** If Telegram's window never reported back, all buttons stayed blocked for up to five minutes.
+- **We can't delete a bot in Telegram, only its owner can.** The Bot API has no call for it, not even for a bot that was
+  created through us. A removal therefore always leaves an empty bot, and empty bots count towards the limit. The page did say
+  so, but in one line above the shelf, and it was overlooked. After a removal, there is now a page of its own with the
+  bot's name and a button that opens `https://t.me/BotFather?start=deletebot`, a link that Telegram documents.
+
+Tried in a normal browser with a stand-in for Telegram: a refused window, a window that never reports back, and a removal.
+**To be confirmed on a phone:** the new pages, and that the link really starts the deletion in BotFather.

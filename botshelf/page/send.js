@@ -21,8 +21,16 @@ export function createSend(initData, send = (...call) => fetch(...call)) {
    * @param {object} [question]
    */
   async function ask(name, question = {}) {
-    const response = await send(`/api/${name}`, { method: 'POST', headers: proof, body: JSON.stringify(question) });
-    const answer = await response.json();
+    let response;
+    let answer;
+    try {
+      response = await send(`/api/${name}`, { method: 'POST', headers: proof, body: JSON.stringify(question) });
+      answer = await response.json();
+    } catch {
+      // No internet, or something in between answered with a web page. The browser's own words for that, such as "Load
+      // failed", would tell the person nothing.
+      throw new Error('Open-Source Bots could not be reached. Check your internet connection and try again.');
+    }
     if (!response.ok) throw new Error(answer.errors[0].message);
     return answer;
   }

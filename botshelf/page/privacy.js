@@ -58,7 +58,7 @@ export const POLICY = [
   {
     title: 'What you can do',
     lines: [
-      '"Forget my Cloudflare access" ends our way into your account. If you pasted a key, delete it at Cloudflare as well. "Remove" deletes a bot with all its data. You can also delete the chat with us in Telegram.',
+      '"Forget my Cloudflare access" ends our way into your account. If you pasted a key, delete it at Cloudflare as well. "Remove" deletes a bot\'s program with all its data. The empty bot stays in Telegram until you delete it in BotFather. You can also delete the chat with us in Telegram.',
       'You have the right to ask what we know about you, to get a copy, to have it corrected or deleted, and to object. We answer within 30 days. Usually the answer will be that we have nothing.',
       'You can also complain to the data protection authority of your country.',
     ],
