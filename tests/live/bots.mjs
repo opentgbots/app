@@ -3,13 +3,16 @@
  *
  *   update   Hello World is installed with an older edition of the shared code and then updated. It must go on counting
  *   qr       the QR code bot gets links of different lengths. Cloudflare reports how long it computes
- *   form     the real Telegram reads the form in which files are sent
+ *   info     Message Info gets a message of its owner, forwarded ones of all kinds, and a person picked with the button
+ *   form     the real Telegram reads the form in which files are sent, and the answers of Message Info
  *
  * It plays Telegram itself, with an invented bot token, so no real person or bot is involved. Only "form" asks the real Telegram
- * something as the test bot: it sends a picture to a chat that doesn't exist. It takes about a minute and removes everything.
+ * something as the test bot: it sends pictures and texts to a chat that doesn't exist. It takes about a minute and removes everything.
  *
- * Usage: node tests/live/bots.mjs [edition]      `edition` is the commit with the older shared code. Normally it is the last one
- *                                                before contract version 2
+ * Usage: node tests/live/bots.mjs [names]        for example "info form" to run only these two. Without names, all of them run
+ *
+ * To update from another older edition of the shared code, name its commit in the variable EDITION. Normally it is the last one
+ * before contract version 2.
  */
 
 import { execFileSync } from 'node:child_process';
@@ -24,7 +27,7 @@ import { createApi } from '../../shared/adapter/api.js';
 import { InputFile } from '../../shared/adapter/files.js';
 
 const APP = fileURLToPath(new URL('../..', import.meta.url));
-const edition = process.argv[2] ?? 'c3a3990';
+const edition = process.env.EDITION ?? 'c3a3990';
 const cf = cloudflare();
 const account = await cf.accountId();
 const w = workers(cf, account);
@@ -61,25 +64,34 @@ async function withBot(place, work) {
   };
   const installer = (shared) => createInstaller({ cloudflareToken: token(CLOUDFLARE), shared, send });
   let updates = 0;
-  /** Deliver a message from person 1, as Telegram would. Returns the bot's verdict, such as "owner". */
-  async function write(text, entities, repeat = 10) {
+  /**
+   * Deliver a message from person 1, as Telegram would. `content` is what the message has besides its writer and its chat, for
+   * example { text: 'hi' }. Returns the verdict of the access check, such as "owner".
+   */
+  async function write(content) {
     updates += 1;
+    return deliver(updates, content);
+  }
+  /** Telegram gives every update a number and keeps it when it tries again, so that the bot can recognise a repetition. */
+  async function deliver(number, content, repeat = 10) {
     const answer = await fetch(webhook.url, {
       method: 'POST',
       headers: { 'X-Telegram-Bot-Api-Secret-Token': webhook.secret_token, 'User-Agent': 'otb-test/1.0' },
-      body: JSON.stringify({ update_id: updates, message: { text, entities, from: { id: 1, first_name: 'Ann' }, chat: { id: 1, type: 'private' } } }),
-    });
-    // Right after an install, some of Cloudflare's computers don't know the bot or its secret yet. Telegram tries again then.
-    if (!answer.ok && repeat > 0) {
+      body: JSON.stringify({ update_id: number, message: { date: 1, from: { id: 1, first_name: 'Ann' }, chat: { id: 1, type: 'private' }, ...content } }),
+    }).catch(() => null);
+    // Right after an install, some of Cloudflare's computers don't know the bot or its secret yet. Telegram tries again then. It
+    // also does so if the connection breaks, which leaves us without any answer.
+    if (!answer?.ok && repeat > 0) {
       await sleep(1000);
-      return write(text, entities, repeat - 1);
+      return deliver(number, content, repeat - 1);
     }
+    if (!answer) throw new Error('The bot can\'t be reached');
     return answer.text();
   }
   const clear = () => installer(readShared()).remove(place).catch((error) => { if (error.code !== 'not-installed') throw error; });
   await clear(); // something may be left of an earlier test that was stopped
   try {
-    return await work({ installer, write, open: (link) => write(`/start ${new URL(link).searchParams.get('start')}`) });
+    return await work({ installer, write, open: (link) => write({ text: `/start ${new URL(link).searchParams.get('start')}` }) });
   } finally {
     await clear();
   }
@@ -92,17 +104,23 @@ const update = () => withBot('live-hello', async ({ installer, write, open }) =>
   const [before, now] = [installer(sharedAt(edition)), installer(readShared())];
   const { link } = await before.install(bot, { botToken: '1:invented', place });
   check('Hello World with the older shared code gets its owner', await open(link), 'claimed');
-  await write('hello');
+  await write({ text: 'hello' });
   const old = await now.check(bot, { place });
   check('"Check code" sees that the shared code is older', [old.same, old.otherShared], [false, true]);
   check('and that the bot\'s own code is the published one', old.differences.filter(({ file }) => !file.startsWith('otb/')), []);
   check('update', await now.update(bot, { place }), { from: '1.0.0', to: '1.0.0' });
   check('after the update, the code is the published one', (await now.check(bot, { place })).same, true);
-  check('the owner is still known', await write('hello'), 'owner');
+  check('the owner is still known', await write({ text: 'hello' }), 'owner');
   const { uuid } = await w.findDatabase('otb-live-hello');
   const { results } = await w.sql(uuid, 'SELECT value FROM otb_kv WHERE key = ?', ['messages']);
   check('it goes on counting where it was', results.map(({ value }) => value), ['2']);
 });
+
+/** Wait for all, even if one fails. Otherwise the test could end while the others haven't removed their programs yet. */
+async function allOf(work) {
+  const failed = (await Promise.allSettled(work)).find(({ status }) => status === 'rejected');
+  if (failed) throw failed.reason;
+}
 
 /** Links for the QR code bot, by length. The first is typical, the last is the longest that the bot accepts. */
 const LENGTHS = [40, 300, 500];
@@ -113,13 +131,22 @@ async function listen(name) {
   const tail = await cf.call('POST', `/accounts/${account}/workers/scripts/${name}/tails`);
   hide(tail.url, 'address of the reports');
   const reports = [];
-  const socket = new WebSocket(tail.url, { protocols: 'trace-v1', headers: { 'User-Agent': 'otb-test/1.0' } });
-  socket.binaryType = 'arraybuffer';
-  socket.addEventListener('message', ({ data }) => reports.push(JSON.parse(typeof data === 'string' ? data : new TextDecoder().decode(data))));
-  await new Promise((done, failed) => {
-    socket.addEventListener('open', done);
-    socket.addEventListener('error', () => failed(new Error('Cloudflare doesn\'t let us listen')));
-  });
+  /** Connect to the address of the reports. Cloudflare sometimes refuses that at first, so we try a few times. */
+  async function connect(tries = 6) {
+    const socket = new WebSocket(tail.url, { protocols: 'trace-v1', headers: { 'User-Agent': 'otb-test/1.0' } });
+    socket.binaryType = 'arraybuffer';
+    socket.addEventListener('message', ({ data }) => reports.push(JSON.parse(typeof data === 'string' ? data : new TextDecoder().decode(data))));
+    const problem = await new Promise((done) => {
+      socket.addEventListener('open', () => done(null));
+      socket.addEventListener('error', ({ message, error }) => done(error?.cause?.message ?? error?.message ?? message ?? 'no reason given'));
+    });
+    if (problem === null) return socket;
+    if (tries === 1) throw new Error(`Cloudflare doesn't let us listen: ${problem}`);
+    say(`      ${name}: no reports yet (${problem}), so we try again`);
+    await sleep(1500);
+    return connect(tries - 1);
+  }
+  const socket = await connect();
   await sleep(2000); // reports of the first seconds can get lost
   return { reports, stop: () => socket.close() };
 }
@@ -128,7 +155,7 @@ async function listen(name) {
  * The QR code bot. One copy for each length, so that every length has a first run in a fresh program. The real Telegram refuses
  * the invented token, but only at the very end, when the picture is finished and sent.
  */
-const qr = () => Promise.all(LENGTHS.map((length) => {
+const qr = () => allOf(LENGTHS.map((length) => {
   const place = `live-qr-${length}`;
   return withBot(place, async ({ installer, write, open }) => {
     const bot = readBot(botFolder('qr-code'));
@@ -136,7 +163,7 @@ const qr = () => Promise.all(LENGTHS.map((length) => {
     check(`QR code ${length}: it gets its owner`, await open(link), 'claimed');
     const { reports, stop } = await listen(`otb-${place}`);
     const text = linkOf(length);
-    for (let i = 0; i < 6; i += 1) { await write(text, [{ type: 'url', offset: 0, length }]); await sleep(400); }
+    for (let i = 0; i < 6; i += 1) { await write({ text, entities: [{ type: 'url', offset: 0, length }] }); await sleep(400); }
     for (let i = 0; i < 10 && reports.length < 6; i += 1) await sleep(1000);
     stop();
     const times = reports.map(({ cpuTime }) => cpuTime);
@@ -147,7 +174,38 @@ const qr = () => Promise.all(LENGTHS.map((length) => {
   });
 }));
 
-/** Does the real Telegram find the file in our form? The chat doesn't exist, so nothing is ever delivered. */
+/** One message of every kind that Message Info tells apart. The people, the group and the channel are invented. */
+const KINDS = {
+  'the owner\'s own': { text: 'hi' },
+  'forwarded from a person': { text: 'hi', forward_origin: { type: 'user', date: 1798480800, sender_user: { id: 2, is_bot: false, first_name: '<Bob> & "Co"', username: 'invented' } } },
+  'forwarded from somebody who hides their account': { text: 'hi', forward_origin: { type: 'hidden_user', date: 1798480800, sender_user_name: 'Cleo' } },
+  'in the name of a group': { text: 'hi', forward_origin: { type: 'chat', date: 1798480800, sender_chat: { id: -1001, type: 'supergroup', title: 'Garden' } } },
+  'forwarded from a channel': { text: 'hi', forward_origin: { type: 'channel', date: 1798480800, message_id: 42, chat: { id: -1002, type: 'channel', title: 'News' } } },
+  'a person picked with the button': { users_shared: { request_id: 1, users: [{ user_id: 3, first_name: 'Cleo', username: 'invented' }] } },
+};
+
+/** Message Info. As with the QR code bot, the real Telegram refuses only the invented token, after the answer is finished. */
+const info = () => withBot('live-info', async ({ installer, write, open }) => {
+  const kinds = Object.values(KINDS);
+  const { link } = await installer(readShared()).install(readBot(botFolder('message-info')), { botToken: '1:invented', place: 'live-info' });
+  check('Message Info gets its owner', await open(link), 'claimed');
+  const { reports, stop } = await listen('otb-live-info');
+  const verdicts = [];
+  for (const message of kinds) { verdicts.push(await write(message)); await sleep(400); }
+  for (let i = 0; i < 10 && reports.length < kinds.length; i += 1) await sleep(1000);
+  stop();
+  check('Message Info: every kind of message reaches the bot, also the picked person', verdicts, kinds.map(() => 'owner'));
+  const answered = reports.filter((report) => JSON.stringify([report.logs, report.exceptions]).includes('Telegram refused sendMessage: 401'));
+  check('Message Info: every answer was sent to Telegram, which refused only the token',
+    [reports.length > 0, answered.length === reports.length, reports.every(({ outcome }) => outcome === 'ok')], [true, true, true]);
+  say(`      ${reports.map(({ cpuTime }) => cpuTime).join(', ')} ms of computing, in this order. Reports: ${reports.length} of ${kinds.length}`);
+});
+
+/**
+ * Does the real Telegram find the file in our form, and does it understand the marks and the button in the answers of Message Info?
+ * The chat doesn't exist, so nothing is ever delivered. Telegram reads the message before it looks for the chat, so a mistake in it
+ * gives another error than "chat not found".
+ */
 async function form() {
   const api = createApi(() => token(TELEGRAM), fetch);
   const refusal = (work) => work.then(() => 'accepted', (error) => error.description ?? error.message);
@@ -157,12 +215,31 @@ async function form() {
   const album = await refusal(api.sendMediaGroup({ chat_id: 1, media: [1, 2].map(() => ({ type: 'document', media: picture() })) }));
   say(`      without a file: "${without}"; with one: "${single}"; with two in a list: "${album}"`);
   check('Telegram misses the file only if there is none', [/no photo/i.test(without), /chat not found/i.test(single), /chat not found/i.test(album)], [true, true, true]);
+
+  // The bot's own function writes the answers, so Telegram reads exactly what a person would get.
+  const { answer } = await import(new URL('../../../message-info/tgcloud/lib/answer.js', import.meta.url));
+  const verdicts = await Promise.all(Object.entries(KINDS).map(async ([kind, message]) => (
+    [kind, await refusal(api.sendMessage({ chat_id: 1, ...answer({ date: 1798480800, from: { id: 1, is_bot: false, first_name: 'Ann', language_code: 'de' }, ...message }) }))])));
+  check('Telegram understands every kind of answer of Message Info', verdicts.filter(([, verdict]) => !/chat not found/i.test(verdict)), []);
+  // Without these two, the line above would prove nothing: Telegram must complain about a broken mark and about a broken button.
+  const mark = await refusal(api.sendMessage({ chat_id: 1, parse_mode: 'HTML', text: '<tg-time unix="1798480800" format="hello">x</tg-time>' }));
+  const button = await refusal(api.sendMessage({ chat_id: 1, text: 'x', reply_markup: { keyboard: [[{ text: 'x', request_users: 'x' }]] } }));
+  say(`      a broken mark: "${mark}"; a broken button: "${button}"`);
+  check('and it would have noticed a mistake', [mark, button].map((verdict) => /chat not found|accepted/i.test(verdict)), [false, false]);
 }
 
+/** The scenes, and how the names of their programs on Cloudflare begin. "form" needs none. */
+const SCENES = { update: [update, 'otb-live-hello'], qr: [qr, 'otb-live-qr'], info: [info, 'otb-live-info'], form: [form, null] };
+const names = process.argv.length > 2 ? process.argv.slice(2) : Object.keys(SCENES);
+const unknown = names.filter((name) => !Object.hasOwn(SCENES, name));
+if (unknown.length) throw new Error(`There is no "${unknown.join('", "')}". There are: ${Object.keys(SCENES).join(', ')}`);
+
 // The scenes don't depend on each other, so they run at the same time.
-await Promise.all([update, qr, form].map((scene) => scene().catch((error) => check(`${scene.name} ran to its end: ${error.stack}`, false, true))));
+await Promise.all(names.map((name) => SCENES[name][0]().catch((error) => check(`${name} ran to its end: ${error.stack}`, false, true))));
+// Look only for what these scenes made, because the others may be running in another window.
+const prefixes = names.map((name) => SCENES[name][1]).filter(Boolean);
 const left = await w.listOurs();
-check('nothing of this test is left', [...left.programs, ...left.databases].filter((name) => /^otb-live-(hello|qr)/.test(name)), []);
+check('nothing of this test is left', [...left.programs, ...left.databases].filter((name) => prefixes.some((prefix) => name.startsWith(prefix))), []);
 say(failures ? `\n${failures} FAILED` : '\nAll passed');
 // End here and now. The connections to Cloudflare's reports stay half open, because Cloudflare doesn't answer our goodbye once the
 // program is deleted. Node would wait for them forever.

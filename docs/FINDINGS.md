@@ -468,3 +468,28 @@ checking and updating both bots, and coming back with "Continue".
 **Tried by the owner on a phone (28 December 2026):** they installed the bot from the page into an existing Telegram bot, with that
 bot's token, sent it a link and scanned the code. Everything worked. At their wish, the shelf now also shows under each name what
 kind of bot it is.
+
+## Message Info: what Telegram tells a bot about people (28 December 2026)
+
+The bot shows what Telegram sends along with a message: about its owner, or about the writer of a forwarded message. We checked the
+documentation of Bot API 10.5.
+
+| What | Result |
+| --- | --- |
+| Is contract version 1 enough, also for the button that picks a person? | **Yes.** The answer to the button arrives as a normal message, so our shared code lets it through unchanged. The checker agrees |
+| Six kinds of messages, sent to the bot on the real Cloudflare by a Telegram that we played | All of them reach the bot, and each one is answered |
+| Does the real Telegram understand the six answers, with their marks and the button? | **Yes.** It only says that the test chat doesn't exist. About a wrong date format or a broken button it does complain |
+| Computing time of the whole bot, six messages in a fresh program | 5, 2, 2, 2, 3, 2 ms, and in a second run 7, 3, 4, 3, 4, 3 ms. The free plan allows 10 ms |
+
+- **A forwarded message names its origin in one of four forms:** a person, a person who hides their account (only a name), a group or
+  channel in whose name somebody wrote, and a post in a channel.
+- **For a picked person, Telegram promises only the number.** Name and username come only if the button asks for them, and only if
+  they exist. There is no language and no date.
+- **Telegram can show a date in the language and time zone of the reader**, with the mark `<tg-time>`. No bot is told where its owner
+  lives, so it couldn't do that itself. Telegram doesn't complain if the time inside the mark is no number, so a test of ours must check it.
+- **A button in the place of the keyboard stays until a bot takes it away.** So every answer that doesn't need the button removes it.
+- **Cloudflare sometimes refuses the connection for its reports** right after an install. The live test now tries again. It can also
+  run single parts, for example `npm run test:bots -- info form`.
+
+Not tested yet: real forwarded messages and the button on a phone. In particular, the documentation doesn't say in so many words that
+a message forwarded from a group names only its writer and not the group.

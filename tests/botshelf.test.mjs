@@ -2,11 +2,11 @@
 
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { test } from 'node:test';
-import { packBotShelf } from '../botshelf/package.mjs';
+import { BOTS, packBotShelf } from '../botshelf/package.mjs';
 import { createAccess } from '../botshelf/page/access.js';
 import { createLetters } from '../botshelf/page/letters.js';
 import { POLICY } from '../botshelf/page/privacy.js';
@@ -18,6 +18,7 @@ import { createServer } from '../botshelf/server.js';
 import { readShared } from '../command/files.mjs';
 import { createCloudflare, tokenLink } from '../installer/cloudflare.js';
 import { createInstaller } from '../installer/installer.js';
+import { checkDescription } from '../shared/contract/bot-json.js';
 import { fakeMailboxes } from './helpers/fake-mailbox.mjs';
 import { ACCOUNT, BOT_TOKEN, CLOUDFLARE_TOKEN, fakeWorld } from './helpers/fake-world.mjs';
 
@@ -433,6 +434,18 @@ test('the page gets a list of all bots, and the code of each one separately', (t
     assert.deepEqual(code, { 'tgcloud/handlers/message.js': `export default '${id}';` });
   }
   assert.ok(!files['/files/bots.json'].text.includes('export'), 'the list has no code in it');
+});
+
+// GitHub's computers have only this repo when they run the tests. There, this test is skipped and says so.
+const missing = BOTS.filter((folder) => !existsSync(folder)).map((folder) => basename(folder));
+test('the page offers our real bots, and each of them can be installed', { skip: missing.length > 0 && `not on this computer: ${missing.join(', ')}` }, () => {
+  const { files } = packBotShelf();
+  const list = JSON.parse(files['/files/bots.json'].text);
+  assert.deepEqual(list.map(({ id, name }) => [id, name]), [['qr-code', 'QR Code'], ['message-info', 'Message Info'], ['hello-world', 'Hello World']]);
+  for (const description of list) {
+    assert.deepEqual(checkDescription(description), []);
+    assert.ok(JSON.parse(files[`/files/bots/${description.id}.json`].text).files['tgcloud/handlers/message.js']);
+  }
 });
 
 test('everything that the page imports is in the package', (t) => {
