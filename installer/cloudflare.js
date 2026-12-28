@@ -48,6 +48,12 @@ export function tokenLink(name) {
     encodeURIComponent(JSON.stringify(permissions))}&name=${encodeURIComponent(name)}`;
 }
 
+/**
+ * If Cloudflare itself has a problem (status 500 and higher), we wait this long and ask again, in milliseconds. Such problems
+ * are usually over after a moment. After the last try, the person is told.
+ */
+const RETRY_PAUSES = [1000, 3000];
+
 /** An error answer from Cloudflare. It keeps the status and the error numbers, so callers can react to them. */
 export class CloudflareError extends InstallerError {
   /**
@@ -59,10 +65,14 @@ export class CloudflareError extends InstallerError {
     const numbers = errors.map((error) => error.code);
     const badToken = !numbers.includes(TOO_MANY_PROGRAMS)
       && ([401, 403].includes(status) || numbers.some((number) => TOKEN_ERRORS.includes(number)));
-    super(badToken ? 'cloudflare-token' : 'cloudflare', badToken
-      ? 'Cloudflare doesn\'t accept this token, or the token lacks a permission. Create a new one with the link.'
-      : `Cloudflare refused ${call} with status ${status}: `
-        + `${errors.map((error) => `${error.message} (${error.code})`).join('; ') || 'no details given'}`);
+    const details = errors.map((error) => `${error.message} (${error.code})`).join('; ') || 'no details given';
+    let message = `Cloudflare refused ${call} with status ${status}: ${details}`;
+    if (badToken) message = 'Cloudflare doesn\'t accept this token, or the token lacks a permission. Create a new one with the link.';
+    // The details stay at the end. The person can ignore them, but whoever helps them needs them.
+    else if (status >= 500) {
+      message = `Cloudflare has a problem at the moment. It isn't your fault. Wait a few minutes, then try again. (${call}, status ${status}: ${details})`;
+    }
+    super(badToken ? 'cloudflare-token' : 'cloudflare', message);
     this.status = status;
     this.numbers = numbers;
   }
@@ -86,8 +96,9 @@ async function orNull(work) {
 /**
  * @param {string} token the Cloudflare token
  * @param {typeof fetch} send makes web requests
+ * @param {(ms: number) => Promise<void>} [pause] waits; tests change it
  */
-export function createCloudflare(token, send) {
+export function createCloudflare(token, send, pause = (ms) => new Promise((done) => { setTimeout(done, ms); })) {
   // The token travels in a header, where a line break or an accented letter would cause a confusing error.
   if (!/^[\x21-\x7e]+$/.test(token)) {
     throw new InstallerError('cloudflare-token', 'This doesn\'t look like a Cloudflare token. Copy it again.');
@@ -127,12 +138,44 @@ export function createCloudflare(token, send) {
     return accounts[0].id;
   }
 
-  /** Make a call inside the account. */
-  async function call(method, path, body) {
+  /**
+   * Do some work, and repeat it if Cloudflare itself has a problem. A refusal isn't repeated: the answer would be the same.
+   *
+   * Cloudflare may have done its work before the problem. So only work that can be repeated without harm belongs in here.
+   */
+  async function patiently(work) {
+    for (const ms of RETRY_PAUSES) {
+      try {
+        return await work();
+      } catch (error) {
+        if (!(error.status >= 500)) throw error;
+      }
+      await pause(ms);
+    }
+    return work();
+  }
+
+  /** Make a call inside the account, exactly once. */
+  async function callOnce(method, path, body) {
     // If the search fails, for example without internet, the next call may try again.
-    account ??= findAccount().catch((error) => { account = undefined; throw error; });
+    account ??= patiently(findAccount).catch((error) => { account = undefined; throw error; });
     return request(method, `/accounts/${await account}${path}`, body, path);
   }
+
+  /**
+   * Make a call inside the account. If Cloudflare has a problem, it is repeated.
+   *
+   * That does no harm: the installer is made so that each of its steps can be repeated. Only making something new is
+   * different, see `findOrMake`.
+   */
+  const call = (method, path, body) => patiently(() => callOnce(method, path, body));
+
+  /**
+   * Find something, or make it. After a problem, we look for it again first, because it may have been made nevertheless.
+   * @param {() => Promise<object | null>} find
+   * @param {() => Promise<object>} make must use `callOnce`
+   */
+  const findOrMake = (find, make) => patiently(async () => (await find()) ?? make());
 
   // --- The account's public name ---------------------------------------------------------
 
@@ -184,7 +227,7 @@ export function createCloudflare(token, send) {
   /** Make an empty program with a public address, or return the one that is already there. */
   async function ensureProgram(name) {
     mustBeOurs(name);
-    return (await findProgram(name)) ?? call('POST', '/workers/workers', {
+    return findOrMake(() => findProgram(name), () => callOnce('POST', '/workers/workers', {
       name,
       subdomain: {
         enabled: true, // a public address, so that Telegram can reach the bot
@@ -193,7 +236,7 @@ export function createCloudflare(token, send) {
       },
       // Cloudflare can keep a log of every request. Requests contain people's messages, so it stays off.
       observability: { enabled: false },
-    });
+    }));
   }
 
   /**
@@ -259,12 +302,12 @@ export function createCloudflare(token, send) {
   /** Make a database, or return the one that is already there. */
   async function ensureDatabase(name) {
     mustBeOurs(name);
-    return (await findDatabase(name)) ?? call('POST', '/d1/database', { name });
+    return findOrMake(() => findDatabase(name), () => callOnce('POST', '/d1/database', { name }));
   }
 
   /**
    * Run SQL in a database. Values go in `values`, never inside the SQL text, so that a value can't be mistaken
-   * for a command.
+   * for a command. It may run twice if Cloudflare has a problem, so a statement must do no harm the second time.
    *
    * @returns {Promise<{ results: object[], meta: { changes: number } }>}
    */

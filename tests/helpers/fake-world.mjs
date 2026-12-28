@@ -36,6 +36,8 @@ export function fakeWorld() {
     calls: [], // every web request, as "METHOD address"
     slow: 0, // so many requests to a public address fail before it works
     breakAt: null, // { call: number, after: boolean }: the connection breaks at this request, before or after it
+    hiccup: null, // { call: number, after: boolean, times: number }: from this request on, Cloudflare answers so many times with
+    // an error of its own, before or after doing the work
     numbers: 0, // gives every new thing its own id
   };
   const newId = () => `${String(world.numbers += 1).padStart(8, '0')}-0000-4000-8000-000000000000`;
@@ -150,13 +152,19 @@ export function fakeWorld() {
     world.calls.push(`${method} ${url}`);
     const broken = world.breakAt?.call === world.calls.length;
     if (broken && !world.breakAt.after) throw new Error(`no internet for ${url}`);
+    const { hiccup } = world;
+    const stumbles = hiccup?.times > 0 && world.calls.length >= hiccup.call && url.startsWith('https://api.cloudflare.com/');
+    if (stumbles) hiccup.times -= 1;
+    // This is what the real Cloudflare answered in a friend's test.
+    const stumble = () => refuse(500, 7500, 'internal error; reference = e_1');
+    if (stumbles && !hiccup.after) return stumble();
     let answer;
     if (url.startsWith('https://api.telegram.org/')) answer = telegram(url, options);
     else if (url.startsWith('https://api.cloudflare.com/')) answer = await cloudflare(method, url, options);
     else answer = await visit(url, options);
     // The request arrived and did its work, but the phone never hears about it.
     if (broken) throw new Error(`no internet for ${url}`);
-    return answer;
+    return stumbles ? stumble() : answer;
   }
 
   let updates = 0;

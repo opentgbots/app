@@ -128,6 +128,38 @@ test('an install that is interrupted anywhere can be started again', async () =>
   });
 });
 
+test('the person never notices when Cloudflare stumbles for a moment, wherever that happens', async () => {
+  for (const after of [false, true]) {
+    for (let call = 1; ; call += 1) {
+      const world = fakeWorld();
+      world.hiccup = { call, after, times: 2 };
+      const where = `request ${call}, ${after ? 'after' : 'before'} it did its work`;
+      const { link } = await installerFor(world).install(bot(), { botToken: BOT_TOKEN }).catch((error) => assert.fail(`${where}: ${error.message}`));
+      if (world.hiccup.times === 2) break; // the install needs fewer requests than this, so every one has been tried
+      world.hiccup = null;
+      assert.deepEqual([world.programs.size, world.databases.size], [1, 1], where);
+      assert.equal(await world.open(1, link), 'claimed', where);
+      await installerFor(world).remove('test-bot');
+      assert.deepEqual([world.programs.size, world.databases.size], [0, 0], where);
+    }
+  }
+});
+
+test('if Cloudflare keeps failing, the installer stops, says so plainly, and can start again', async () => {
+  const world = fakeWorld();
+  const pauses = [];
+  world.hiccup = { call: 1, after: false, times: Infinity };
+  await assert.rejects(installerFor(world, { pause: async (ms) => { pauses.push(ms); } }).install(bot(), { botToken: BOT_TOKEN }), (error) => {
+    assert.equal(error.code, 'cloudflare');
+    assert.match(error.message, /^Cloudflare has a problem at the moment.*try again/);
+    assert.match(error.message, /7500/, 'the details are still there, for whoever has to help');
+    return true;
+  });
+  assert.ok(pauses.reduce((sum, ms) => sum + ms, 0) < 30_000, 'nobody waits for long');
+  world.hiccup = null;
+  assert.ok((await installerFor(world).install(bot(), { botToken: BOT_TOKEN })).link);
+});
+
 test('an update that is interrupted anywhere can be started again', async () => {
   const next = bot('1.1.0', [currency]);
   await breakEverywhere(async (world) => {

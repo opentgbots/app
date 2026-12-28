@@ -22,8 +22,12 @@
     <!-- Visible from the first moment, before any code has run. -->
     <section id="loading">
       <h1>Bot Shelf</h1>
-      <p class="hint">Looking for your bots…</p>
-      <div class="shelf"><div class="ghost"></div><div class="ghost"></div></div>
+      <div id="looking">
+        <p class="hint">Looking for your bots…</p>
+        <div class="shelf"><div class="ghost"></div><div class="ghost"></div></div>
+      </div>
+      <!-- Visible if the page couldn't start. Without it, there would be nothing to press. -->
+      <button id="start-again" hidden>Try again</button>
     </section>
 
     <section id="access" hidden>
@@ -94,8 +98,11 @@
       <!-- Visible after no bot was created. Telegram doesn't tell us why, and sometimes it doesn't tell the person either. -->
       <div id="trouble" class="card" hidden>
         <h2>Did Telegram's "Create" button do nothing?</h2>
-        <p>Then you may have too many bots. Telegram allows 20 for each person, or 40 with Telegram Premium. Empty bots count too.</p>
-        <p>Delete one that you no longer need, then try again. If you have fewer bots, try again later.</p>
+        <p>Then Telegram has probably refused. It doesn't always say why. There are two usual reasons:</p>
+        <ul>
+          <li>You have created several bots in a short time. Then only waiting helps. Telegram doesn't say how long.</li>
+          <li>You have too many bots. Telegram allows 20 for each person, or 40 with Telegram Premium. Empty bots count too. Delete one that you no longer need, then try again.</li>
+        </ul>
         <button id="make-room" class="quiet">Delete a bot in Telegram</button>
       </div>
       <div class="card">

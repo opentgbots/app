@@ -338,14 +338,15 @@ Updating BotShelf no longer needs the token with the permission "OAuth Client Wr
 ### Creating too many bots, and deleting them (28 December 2026)
 
 The owner had created many bots while testing. Then Telegram's "Create" button did nothing on the phone. Only Telegram on the
-laptop showed an error message.
+laptop showed an error message: "Too many tries. Please try again later."
 
-- **Telegram limits how many bots a person can own**: 20, or 40 with Telegram Premium. This is in its
+- **Telegram limits how quickly a person can create bots.** The message on the laptop says so. We found neither the number nor
+  the waiting time in the documentation.
+- **It also limits how many bots a person can own**: 20, or 40 with Telegram Premium. This is in its
   [settings for apps](https://core.telegram.org/api/config) and in the description of
-  [managed bots](https://core.telegram.org/api/bots/managed-bots). We found nothing in the documentation about creating bots too
-  quickly. So the total is the likely reason, but this is not confirmed: we have not compared it with the message on the laptop.
+  [managed bots](https://core.telegram.org/api/bots/managed-bots). We haven't seen this one in practice.
 - **Our page can't find out why no bot was created.** Telegram reports the same thing for a refusal and for a window that the
-  person closed, and doesn't document any reasons. So the page now names the likely reason itself whenever no bot was created,
+  person closed, and doesn't document any reasons. So the page now names both reasons itself whenever no bot was created,
   and opens BotFather at the right place.
 - **Waiting can be cancelled.** If Telegram's window never reported back, all buttons stayed blocked for up to five minutes.
 - **We can't delete a bot in Telegram, only its owner can.** The Bot API has no call for it, not even for a bot that was
@@ -355,3 +356,19 @@ laptop showed an error message.
 
 Tried in a normal browser with a stand-in for Telegram: a refused window, a window that never reports back, and a removal.
 **To be confirmed on a phone:** the new pages, and that the link really starts the deletion in BotFather.
+
+### Two errors that friends saw (28 December 2026)
+
+- **"Unexpected end of JSON input", on an Android phone, and nothing to press.** Our own mistake. Telegram documents `null` for
+  "nothing is saved" in its safe storage, and the page understood only that. With an empty text instead, it stops with exactly
+  this message, before a new person can connect anything. We conclude that this phone's Telegram answers with an empty text; we
+  haven't looked at the phone itself. The iPhone had no such trouble, and our tests knew only `null`. Now an empty text, and even
+  something unreadable, counts as "nothing is saved".
+- **A page that can't start now offers "Try again".** Before, it went on showing "Looking for your bots…" for ever.
+- **"Cloudflare refused POST /d1/database with status 500: internal error (7500)", during an install.** Cloudflare had a problem of
+  its own while making the database. The installer now waits and asks again, twice, when Cloudflare answers with status 500 or
+  higher. Before making something a second time, it looks whether it is there already. If the problem stays, the person reads
+  that it isn't their fault. The tests let Cloudflare stumble at every single request of an install, before and after the
+  request did its work: the install succeeds each time, with one program and one database.
+
+**To be confirmed on the friend's Android phone:** that the page now opens.

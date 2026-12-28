@@ -396,7 +396,7 @@ onPress('create', async () => {
   }
   if (!letter) {
     // We never hear why. The person may have changed their mind, or Telegram has refused. On a phone, Telegram's window was
-    // seen to refuse without a word, so we name the likely reason ourselves.
+    // seen to refuse without a word, so we name the two usual reasons ourselves.
     part('trouble').hidden = false;
     throw new Error('No bot was created. If you did create one, press "Continue" in the chat.');
   }
@@ -485,7 +485,7 @@ for (const [id, open] of [['botfather', 'openTelegramLink'], ['source', 'openLin
 // --- Start ------------------------------------------------------------------------------------------------------------------
 
 /** Get the access to Cloudflare without asking the person, if there is any way. */
-async function enter(address) {
+async function enter() {
   // The button "Continue" in the chat brings the code along.
   if (address.has('code') && await useCode({ code: address.get('code'), state: address.get('state') })) return;
   accessToken = await access.renew();
@@ -495,18 +495,21 @@ async function enter(address) {
   if (letter?.code) await useCode(letter);
 }
 
-async function start() {
-  telegram.ready(); // tells Telegram to hide its loading picture
-  telegram.expand();
-  const address = new URLSearchParams(window.location.search);
-  // A code or a note in the address is used once. Take it out, so that reloading the page doesn't use it again.
-  window.history.replaceState(null, '', '/');
+/** Get a file of ours that is written as JSON. */
+const load = (path) => fetch(path).then((file) => file.json()).catch(() => {
+  throw new Error('Open-Source Bots could not be reached. Check your internet connection and try again.');
+});
 
+telegram.ready(); // tells Telegram to hide its loading picture
+telegram.expand();
+/** What the button "Continue" in the chat brought along: a code or a note. "Try again" needs it a second time. */
+const address = new URLSearchParams(window.location.search);
+// It is used once. Take it out of the address, so that reloading the page doesn't use it again.
+window.history.replaceState(null, '', '/');
+
+async function start() {
   // Both take a moment, so they happen at the same time.
-  [[bot, shared]] = await Promise.all([
-    Promise.all(['/files/hello-world.json', '/files/shared.json'].map((path) => fetch(path).then((file) => file.json()))),
-    enter(address),
-  ]);
+  [[bot, shared]] = await Promise.all([Promise.all(['/files/hello-world.json', '/files/shared.json'].map(load)), enter()]);
   part('add-robot').replaceChildren(robot(bot.description.id));
   part('add-name').textContent = bot.description.name;
   part('add-about').textContent = bot.description.description;
@@ -529,8 +532,19 @@ async function start() {
   await openShelf();
 }
 
-busy(start).catch(async (error) => {
-  // Something to press must always be there. With an access, that is the shelf, unless an install is showing "Try again".
-  if (visible === 'loading') await (accessToken ? openShelf() : askForAccess()).catch(() => {});
-  say(error.message, 'bad');
-});
+/** Start the page. If that fails, there must always be something to press. */
+function begin() {
+  part('looking').hidden = false;
+  part('start-again').hidden = true;
+  say('');
+  busy(start).catch(async (error) => {
+    // Without "bot", the start stopped so early that nothing would work yet, so "Try again" is all we offer. Later, with an
+    // access, there is the shelf, unless an install is showing its own "Try again". Without an access, there is the first page.
+    if (visible === 'loading' && bot) await (accessToken ? openShelf() : askForAccess()).catch(() => {});
+    part('looking').hidden = true;
+    part('start-again').hidden = false; // seen only if the first part is still the visible one
+    say(error.message, 'bad');
+  });
+}
+part('start-again').addEventListener('click', begin);
+begin();

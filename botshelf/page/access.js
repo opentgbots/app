@@ -41,11 +41,25 @@ const toAddressText = (bytes) => btoa(String.fromCharCode(...bytes)).replaceAll(
  */
 export function createAccess({ vault, ask, origin, send = (...call) => fetch(...call) }) {
   /** Send a form to Cloudflare's sign-in. */
-  const post = (address, fields) => send(address, { method: 'POST', body: new URLSearchParams(fields) });
+  const post = (address, fields) => send(address, { method: 'POST', body: new URLSearchParams(fields) }).catch(() => {
+    // The browser's own words for this, such as "Load failed", would tell the person nothing.
+    throw new Error('Cloudflare could not be reached. Check your internet connection and try again.');
+  });
+
+  /** Read something that we saved as JSON. Something unreadable counts as nothing: the person can simply connect again. */
+  async function read(name) {
+    try {
+      return JSON.parse(await vault.get(name) ?? 'null');
+    } catch {
+      return null;
+    }
+  }
 
   /** Exchange a code or a refresh token for an access token. */
   async function exchange(clientId, fields) {
     const response = await post(TOKEN, { client_id: clientId, ...fields });
+    // This says nothing about the access. So the saved one stays, and the person isn't sent away to connect again.
+    if (response.status >= 500) throw new Error('Cloudflare has a problem at the moment. Wait a few minutes, then try again.');
     const answer = await response.json();
     if (!response.ok) return null; // too old, already used, or taken back by the person
     // The old refresh token has just stopped working. So the new one is saved before anything else can go wrong.
@@ -59,7 +73,7 @@ export function createAccess({ vault, ask, origin, send = (...call) => fetch(...
    *   key is only forgotten: it has no right to end itself, so the person must delete it at Cloudflare
    */
   async function forget() {
-    const saved = JSON.parse(await vault.get('refresh') ?? 'null');
+    const saved = await read('refresh');
     await vault.remove('refresh');
     await vault.remove('pasted');
     if (!saved) return true;
@@ -87,7 +101,7 @@ export function createAccess({ vault, ask, origin, send = (...call) => fetch(...
      * @returns {Promise<{ link: string, state: string }>} `state` comes back together with the code
      */
     async link() {
-      let started = JSON.parse(await vault.get('sign-in') ?? 'null');
+      let started = await read('sign-in');
       // The second last part of "state" says until when our server accepts it, see writeNote in proof.js.
       if (!started || Number(started.state.split('.').at(-2)) < Date.now() / 1000 + ENOUGH_SECONDS) {
         started = { ...await ask('sign-in'), secret: toAddressText(crypto.getRandomValues(new Uint8Array(32))) };
@@ -110,7 +124,7 @@ export function createAccess({ vault, ask, origin, send = (...call) => fetch(...
      * @returns {Promise<string | null>} the access token, or null if the code doesn't work (any more)
      */
     async finish(code, state) {
-      const started = JSON.parse(await vault.get('sign-in') ?? 'null');
+      const started = await read('sign-in');
       // The code must belong to the sign-in that began on this phone. The button in the chat can be pressed again
       // later, and then there is no such sign-in any more.
       if (!started || started.state !== state) return null;
@@ -129,7 +143,7 @@ export function createAccess({ vault, ask, origin, send = (...call) => fetch(...
     async renew() {
       const pasted = await vault.get('pasted');
       if (pasted) return pasted;
-      const saved = JSON.parse(await vault.get('refresh') ?? 'null');
+      const saved = await read('refresh');
       return saved && exchange(saved.clientId, { grant_type: 'refresh_token', refresh_token: saved.token });
     },
   };

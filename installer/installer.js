@@ -104,7 +104,7 @@ export function createInstaller({
   cloudflareToken, shared, send = fetch, linkSeconds = LINK_SECONDS, onStep = () => {},
   pause = (ms) => new Promise((done) => { setTimeout(done, ms); }),
 }) {
-  const cloudflare = createCloudflare(cloudflareToken, send);
+  const cloudflare = createCloudflare(cloudflareToken, send, pause);
 
   // --- Small pieces that several functions need -------------------------------------------------
 

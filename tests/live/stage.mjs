@@ -10,6 +10,8 @@
  *   /stage/window/silent   the window never tells us anything
  *   /stage/window/yes      back to normal
  *
+ * To see a page that can't start: /stage/files/no, and /stage/files/yes for back to normal.
+ *
  * Usage: node tests/live/stage.mjs, then open http://localhost:8790
  */
 
@@ -31,6 +33,7 @@ files['/page/send.js'].text = files['/page/send.js'].text.replace('return send(a
 files['/page/access.js'].text = files['/page/access.js'].text.replaceAll('https://dash.cloudflare.com/oauth2', '/stage/sign-in');
 
 files['/page/page.js'].text = files['/page/page.js'].text.replace('telegram.requestChat(id, ', 'fetch("/stage/new-bot", { method: "POST" }).then((answer) => answer.json()).then(');
+let filesWork = true; // can the page load the bots' files? See the top
 let windowSays = 'yes'; // what Telegram's window for creating a bot does, see the top
 
 let newest = null; // the token of the bot that was created last
@@ -73,6 +76,11 @@ async function stage(url, body) {
     return world.send(url.searchParams.get('at'), { method: 'POST', body: JSON.stringify(fields) });
   }
   // Telegram's window for creating a bot: somebody confirms the name after a moment, and Telegram tells our server.
+  if (url.pathname.startsWith('/stage/files/')) {
+    filesWork = url.pathname.endsWith('/yes');
+    return new Response(`The bots' files now work: ${filesWork}`);
+  }
+  if (!filesWork && url.pathname.startsWith('/files/')) return new Response('', { status: 503 });
   if (url.pathname.startsWith('/stage/window/')) {
     windowSays = url.pathname.split('/').at(-1);
     return new Response(`Telegram's window now says: ${windowSays}`);

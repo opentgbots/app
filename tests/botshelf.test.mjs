@@ -372,6 +372,31 @@ test('a strange or refused way back from Cloudflare changes nothing', async () =
   assert.equal(calls.length, 0);
 });
 
+test('a phone that answers with an empty text, or with nonsense, can still get in', async () => {
+  // Telegram documents null for "nothing is saved". A friend's Android phone stopped with "Unexpected end of JSON input",
+  // which is what an empty text causes.
+  for (const answer of ['', undefined, null, '{"clientId":']) {
+    const telegram = telegramWith(memory());
+    telegram.SecureStorage.getItem = (name, done) => done(null, name === 'pasted' && answer?.startsWith('{') ? null : answer);
+    const access = createAccess({
+      vault: createVault(telegram, memory()), ask: async () => ({ clientId: 'client', state: 'sign-in.1.9999999999.00' }), origin: ORIGIN,
+    });
+    assert.equal(await access.renew(), null, String(answer));
+    assert.match((await access.link()).link, /^https:/, String(answer));
+    assert.equal(await access.finish('code', 'state'), null, String(answer));
+    assert.equal(await access.forget(), true, String(answer));
+  }
+});
+
+test('trouble at Cloudflare\'s sign-in doesn\'t look like an ended access', async () => {
+  const saved = memory(new Map([['refresh', '{"clientId":"client","token":"t"}']]));
+  const renewWith = (send) => createAccess({ vault: createVault(telegramWith(saved), memory()), ask: null, origin: ORIGIN, send }).renew();
+  await assert.rejects(renewWith(async () => { throw new TypeError('Load failed'); }), { message: /Check your internet connection/ });
+  await assert.rejects(renewWith(async () => new Response('<html>', { status: 503 })), { message: /problem at the moment/ });
+  assert.equal(saved.data.size, 1, 'the access is still there for the next try');
+  assert.equal(await renewWith(async () => Response.json({ error: 'invalid_grant' }, { status: 400 })), null, 'this one has really ended');
+});
+
 test('without a safe place, the access stays in this one window', async () => {
   const spare = memory();
   const vault = createVault(telegramWith(null), spare);

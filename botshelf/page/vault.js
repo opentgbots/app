@@ -36,7 +36,12 @@ export function createVault(telegram, spare, patience = 3000) {
 
   return {
     isSafe,
-    get: async (name) => (await isSafe() ? call('getItem', name) : spare.getItem(name)) || null,
+    /**
+     * Read something, or null if there is nothing. Telegram documents null for that, but there are phones that seem to
+     * answer with an empty text. "||" turns both into null. The inner "await" matters: without it, "||" would look at the
+     * promise of an answer, and not at the answer.
+     */
+    get: async (name) => (await (await isSafe() ? call('getItem', name) : spare.getItem(name))) || null,
     set: async (name, value) => { await (await isSafe() ? call('setItem', name, value) : spare.setItem(name, value)); },
     remove: async (name) => { await (await isSafe() ? call('removeItem', name) : spare.removeItem(name)); },
   };
