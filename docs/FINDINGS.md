@@ -237,7 +237,7 @@ To repeat it: `node experiments/exp8a-permissions.mjs`, then `node experiments/e
 
 After the friend test, we decided to build BotShelf (a working title), a Telegram bot with a page that opens inside
 Telegram, instead of an Android app. These are the facts behind the new design. They come from the documentation and from
-calls without any token. **Nothing here has been tried inside Telegram yet**; that is session 5.
+a few calls. **Nobody has gone through it inside Telegram yet**; that is the next step of session 5.
 
 - **One bot can now create another for a person.** [Managed bots](https://core.telegram.org/bots/features#managed-bots)
   exist since April 2026. The person confirms a name in a window, and nobody has to visit BotFather or copy a token.
@@ -248,7 +248,7 @@ calls without any token. **Nothing here has been tried inside Telegram yet**; th
 - **A web page can call Telegram, but only with forms.** Before a request with JSON, a browser asks for permission first, and
   Telegram answers that with status 501. For a form the browser doesn't ask, and Telegram's answer may be read.
 - **Cloudflare's sign-in may be called from a page** whose address was given in `allowed_cors_origins` when registering the
-  app. This is from the documentation; experiment 9 has to show it.
+  app. An invented code was refused with an answer that names our page's address as allowed to read it.
 - **There is no "type this code on the other device" way for us.** Cloudflare's public description mentions it, but the
   documentation says that it is only for Cloudflare's own apps.
 - **The code from Cloudflare doesn't fit into a link to a bot.** Telegram documents 64 characters for `start`, and the code is
@@ -264,3 +264,15 @@ calls without any token. **Nothing here has been tried inside Telegram yet**; th
 
 What we checked ourselves: the tests, the whole way through the page in a normal browser with a stand-in for Telegram and
 Cloudflare (`node tests/live/stage.mjs`), and again the installer on the real Cloudflare.
+
+### BotShelf on the real Cloudflare (28 December 2026)
+
+`node botshelf/deploy.mjs` installed it at the first try, in 71 seconds, and `node tests/live/botshelf.mjs` checks it from the
+outside. It refuses strangers, passes calls on to Cloudflare and to nobody else, and serves the page completely.
+
+- **A program can switch on "Bot Management Mode" itself**, with `setMySettings`. Nobody has to visit BotFather for it.
+- **One bot can't do two jobs.** We reused the old test bot, which still ran Hello World. That installation had to go first:
+  a bot delivers its messages to one address only, and BotShelf would have found Hello World "already installed".
+
+Still to try on a phone: creating a bot with one tap, "Authorize", the whole install, and what BotShelf can still do after
+the owner has revoked the new bot's token.

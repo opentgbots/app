@@ -6,7 +6,8 @@
  *   node botshelf/deploy.mjs remove    delete it from Cloudflare and disconnect the bot
  *
  * It needs three lines in the token file ~/.config/opentgbots/secrets.env:
- *   BOTSHELF_BOT_TOKEN        a Telegram bot that is used only for testing BotShelf
+ *   TELEGRAM_BOT_TOKEN        the test bot. While BotShelf uses it, no other program can: a Telegram bot delivers its
+ *                             messages to one address only
  *   CLOUDFLARE_ACCOUNT_TOKEN  the test account, as for the other experiments
  *   CLOUDFLARE_OAUTH_TOKEN    the same account, only with the permission "OAuth Client Write"
  *
@@ -17,7 +18,7 @@
 
 import { randomBytes } from 'node:crypto';
 import { waitUntilSteady } from '../command/steady.mjs';
-import { CLOUDFLARE, USUAL_FILE, readTokenFile } from '../command/tokens.mjs';
+import { CLOUDFLARE, TELEGRAM, USUAL_FILE, readTokenFile } from '../command/tokens.mjs';
 import { createCloudflare } from '../installer/cloudflare.js';
 import { START, packBotShelf } from './package.mjs';
 import { UPDATES } from './server.js';
@@ -33,7 +34,7 @@ const say = (text) => console.log(redact(text));
 
 /** Call Telegram as BotShelf. */
 async function telegram(method, parameters = {}) {
-  const response = await fetch(`https://api.telegram.org/bot${get('BOTSHELF_BOT_TOKEN')}/${method}`, {
+  const response = await fetch(`https://api.telegram.org/bot${get(TELEGRAM)}/${method}`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(parameters),
   });
   const { ok, result, description } = await response.json();
@@ -90,7 +91,7 @@ async function install() {
     start: START,
     modules: packBotShelf().modules,
     bindings: [
-      { type: 'secret_text', name: 'BOT_TOKEN', text: get('BOTSHELF_BOT_TOKEN') },
+      { type: 'secret_text', name: 'BOT_TOKEN', text: get(TELEGRAM) },
       { type: 'secret_text', name: 'WEBHOOK_SECRET', text: webhookSecret },
       { type: 'plain_text', name: 'BOT_USERNAME', text: username },
       { type: 'plain_text', name: 'OAUTH_CLIENT_ID', text: clientId },
