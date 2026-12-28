@@ -125,10 +125,16 @@ test('sending files needs contract 2', async () => {
   oneProblem((await checkFiles(code)).errors, /message.js: "InputFile" from 'sdk' needs contract 2. Write "contract": 2 in bot.json/);
   // A bot that names no version is judged by the newest one, so that only the real mistake is reported.
   oneProblem((await checkFiles({ ...code, 'bot.json': JSON.stringify({ ...good, contract: 'two' }) })).errors, /"contract" must be one of/);
-  // Our adapter can't receive files yet. The author should hear of that before a person does.
-  const receiving = await checkFiles({ ...two, ...handler(`import { api } from 'sdk'; export default () => api.getFileContent('x');`) });
-  assert.deepEqual(receiving.errors, []);
-  oneProblem(receiving.warnings, /receiving files/);
+});
+
+test('receiving files is fine, but only as a whole', async () => {
+  const two = { 'bot.json': JSON.stringify({ ...good, contract: 2 }) };
+  const receive = (method) => checkFiles({ ...two, ...handler(`import { api } from 'sdk'; export default () => api.${method}('x');`) });
+  assert.deepEqual(await receive('getFileContent'), { errors: [], warnings: [], contract: 2 });
+  // Telegram has this one, but the contract doesn't. The author should hear of that before a person does.
+  const { errors, warnings } = await receive('getFileStream');
+  assert.deepEqual(errors, []);
+  oneProblem(warnings, /getFileStream/);
 });
 
 test('missing files are reported', async () => {

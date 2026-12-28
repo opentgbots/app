@@ -108,8 +108,12 @@ await api.sendPhoto({ chat_id, photo: new InputFile(bytes, 'code.png', { type: '
 recommend staying below 5 MB, because of the computing time. The bot never sees the address of a file, because that address
 contains the bot token.
 
-> **Not ready yet.** Receiving is part of version 2, but our adapter can't do it yet. Until then, the call fails with an error that
-> says so, and the checker warns. `getFileStream`, which Telegram has as well, isn't part of version 2.
+- The `file_id` comes from the message, for example `message.document.file_id`. For a photo, Telegram sends a list of sizes, each
+  with its own `file_id`.
+- Look at `file_size` before you fetch a file. It is in the message too, but Telegram may leave it out.
+- Each file counts as two calls to `api`, so one message can fetch about 20 files.
+- If Telegram refuses, for example because the file is larger than 20 MB, the call throws a `BotApiError`.
+- `getFileStream`, which Telegram has as well, isn't part of version 2.
 
 ### Rules for the code itself
 

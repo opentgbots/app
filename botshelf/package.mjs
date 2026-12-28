@@ -13,7 +13,7 @@ const here = (path) => fileURLToPath(new URL(path, import.meta.url));
  * The bots that people can pick, in the order in which the page shows them. Each is a folder beside this repo. In this test
  * version, they are packed in. Later, the page will read bots from GitHub.
  */
-export const BOTS = ['qr-code', 'message-info', 'hello-world'].map((name) => here(`../../${name}`));
+export const BOTS = ['qr-code', 'message-info', 'pictures-to-pdf', 'hello-world'].map((name) => here(`../../${name}`));
 
 /** @param {string[]} [folders] the folders of the bots; only tests change it */
 export function packBotShelf(folders = BOTS) {

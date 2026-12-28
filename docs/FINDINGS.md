@@ -494,3 +494,51 @@ documentation of Bot API 10.5.
 **Tried by the owner on a phone (28 December 2026):** they installed the bot from the page and reported that everything looks like it
 is working. They didn't report the single steps. So one point stays open: the documentation doesn't say in so many words that a
 message forwarded from a group names only its writer and not the group.
+
+## The first bot that receives files: Pictures to PDF (28 December 2026)
+
+Our shared code can now receive files, so contract version 2 is complete. The bot collects pictures and makes one PDF of them when
+its button is pressed. We checked the documentation of Bot API 10.5 and of Telegram Serverless.
+
+| What | Result |
+| --- | --- |
+| A file from the real Telegram, fetched with `api.getFileContent` | Arrives complete. An invented file and a wrong path give errors without the token |
+| Photos, an album, twenty photos and a file of 4.7 MB, sent to the bot on the real Cloudflare by a second program that plays Telegram | Every PDF has the same fingerprint as the one that the bot's code makes on our computer |
+| An album of ten whose messages arrive all at once | No picture is lost, the order is right, and the album gets one answer |
+| All eight ways in which a phone can store a photo, five kinds of PNG files, and a PNG file stored sideways | `qpdf` finds no mistake in the PDF. Each page looks like the picture that another program (Pillow) has turned, and never like one of the other ways |
+
+Computing time of the whole bot on the real Cloudflare, in ms, with 18 real photos of the size that Telegram sends. The two numbers
+come from two runs. Where one is missing, the report got lost:
+
+| Job | Computing time |
+| --- | --- |
+| Receive a photo and remember it | 1 to 11, mostly 2 to 5 |
+| Receive a file of 4.7 MB, look into it and remember it | 5 and 5 in the first run, 16 and 11 in the second |
+| PDF of one photo, in a fresh program | 16, 8 |
+| PDF of one photo, later | 11, 4 |
+| PDF of ten photos, 1.6 MB | 30, 26 |
+| The same once more | 35, 28 |
+| PDF of twenty photos, 3.4 MB | 26 |
+| PDF of a file of 4.7 MB | 19, 39 |
+| The same once more | 19, 44 |
+
+- **Making a PDF of several pictures takes longer than the 10 ms of the free plan.** It is more than experiment 11 let us expect, because
+  the storage and the calls to Telegram cost time too. Cloudflare stopped none of these runs. Its
+  [documentation](https://developers.cloudflare.com/workers/platform/limits/#cpu-time) says that a program may go over the limit now and
+  then, and is stopped if it does so all the time. A person makes a PDF now and then, so we expect this to work, but we can't promise it.
+- **If Cloudflare stops the bot, no picture is lost.** The bot forgets the pictures only after the PDF was sent. The owner is asked to
+  check, and can press the button again after a minute.
+- **Too many pictures become several PDFs.** One PDF holds 20 pictures or 5 MB. The bot refuses no picture for that, but says that the
+  others are waiting for the next press of the button.
+- **Every picture has an entry of its own in the storage**, under the number of its message. With one common list, two pictures that
+  arrive at the same moment could overwrite each other. The numbers also give the order, whichever message arrives first. That a later
+  message has a higher number is how Telegram behaves; its documentation doesn't say so for albums.
+- **Telegram turns photos the right way up itself, but not files.** Files keep the phone's note on how to turn them, and the bot follows it.
+- **iPhones store photos as HEIC files**, which a PDF can't hold. If one arrives as a file, the bot asks for it as a photo. The same goes
+  for PNG files with see-through parts.
+- **Telegram limits how often a bot may look up a channel by its name.** Our test did it once and had to wait 150 seconds, then 253. It now
+  fetches one of the icons that Telegram gives to every bot.
+
+`npm run test:bots -- pdf form` repeats these tests. Without the variable PHOTOS, it uses invented pictures.
+
+Not tested yet: photos from a real phone, and the PDF on an iPhone.

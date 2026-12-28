@@ -38,6 +38,7 @@ byte. Removing a bot deletes its program and its data from your account.
 [Hello World](https://github.com/opentgbots/hello-world) is the reference bot and the template for new ones.
 [QR Code](https://github.com/opentgbots/qr-code) turns a link into a QR code, and is the first bot that sends files.
 [Message Info](https://github.com/opentgbots/message-info) shows what Telegram tells a bot about the writer of a message.
+[Pictures to PDF](https://github.com/opentgbots/pictures-to-pdf) turns pictures into one PDF, and is the first bot that receives files.
 
 ## Tests
 

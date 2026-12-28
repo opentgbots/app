@@ -441,7 +441,9 @@ const missing = BOTS.filter((folder) => !existsSync(folder)).map((folder) => bas
 test('the page offers our real bots, and each of them can be installed', { skip: missing.length > 0 && `not on this computer: ${missing.join(', ')}` }, () => {
   const { files } = packBotShelf();
   const list = JSON.parse(files['/files/bots.json'].text);
-  assert.deepEqual(list.map(({ id, name }) => [id, name]), [['qr-code', 'QR Code'], ['message-info', 'Message Info'], ['hello-world', 'Hello World']]);
+  assert.deepEqual(list.map(({ id, name }) => [id, name]), [
+    ['qr-code', 'QR Code'], ['message-info', 'Message Info'], ['pictures-to-pdf', 'Pictures to PDF'], ['hello-world', 'Hello World'],
+  ]);
   for (const description of list) {
     assert.deepEqual(checkDescription(description), []);
     assert.ok(JSON.parse(files[`/files/bots/${description.id}.json`].text).files['tgcloud/handlers/message.js']);

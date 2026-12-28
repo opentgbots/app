@@ -1,5 +1,5 @@
 /**
- * Files that a bot sends to Telegram.
+ * Files that a bot sends to Telegram. How it receives them is in api.js.
  *
  * What it must do: https://core.telegram.org/bots/serverless#files
  * How Telegram wants to receive files: https://core.telegram.org/bots/api#sending-files

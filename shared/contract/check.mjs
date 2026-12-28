@@ -24,8 +24,7 @@ const LATER_NAMES = ['db', 'fetch', 'cache', 'tasks', 'FormData', 'EndpointError
 const SUSPICIOUS = [
   [/\bfetch\s*\(/, `fetch: contract ${CONTRACT} has no web requests`],
   [/\b(XMLHttpRequest|WebSocket|EventSource)\b/, `a web connection: contract ${CONTRACT} has no web requests`],
-  // Part of contract 2, but our adapter doesn't have it yet. Remove this line once it does.
-  [/\bgetFile(Content|Stream)\b/, 'receiving files: the shared code can\'t do that yet'],
+  [/\bgetFileStream\b/, 'getFileStream: the contract has only getFileContent'],
   [/\bset(Timeout|Interval)\s*\(/, 'a timer: Telegram Serverless has none'],
   [/\b(process|Buffer|crypto|caches)\s*\./, 'something that Telegram Serverless doesn\'t promise to have'],
   [/\brequire\s*\(/, 'require: use import instead'],

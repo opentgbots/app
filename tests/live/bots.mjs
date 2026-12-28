@@ -4,27 +4,38 @@
  *   update   Hello World is installed with an older edition of the shared code and then updated. It must go on counting
  *   qr       the QR code bot gets links of different lengths. Cloudflare reports how long it computes
  *   info     Message Info gets a message of its owner, forwarded ones of all kinds, and a person picked with the button
- *   form     the real Telegram reads the form in which files are sent, and the answers of Message Info
+ *   pdf      Pictures to PDF gets photos, an album, files and presses of its buttons, from a second program that plays Telegram
+ *   form     the real Telegram reads the form in which files are sent, and the answers of Message Info. We also fetch a file from it
  *
  * It plays Telegram itself, with an invented bot token, so no real person or bot is involved. Only "form" asks the real Telegram
- * something as the test bot: it sends pictures and texts to a chat that doesn't exist. It takes about a minute and removes everything.
+ * something as the test bot: it sends pictures and texts to a chat that doesn't exist, and fetches one of the small
+ * pictures that Telegram gives to every bot. It takes about two minutes and removes everything.
  *
- * Usage: node tests/live/bots.mjs [names]        for example "info form" to run only these two. Without names, all of them run
+ * Usage: node tests/live/bots.mjs [names]        for example "pdf form" to run only these two. Without names, all of them run
+ *
+ * "pdf" works with invented pictures. To use real ones, name a folder with JPEG files in the variable PHOTOS.
  *
  * To update from another older edition of the shared code, name its commit in the variable EDITION. Normally it is the last one
  * before contract version 2.
  */
 
 import { execFileSync } from 'node:child_process';
+import { createHash, randomBytes } from 'node:crypto';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readBot, readShared } from '../../command/files.mjs';
 import { CLOUDFLARE, TELEGRAM } from '../../command/tokens.mjs';
 import { cloudflare } from '../../experiments/lib/cloudflare.mjs';
 import { hide, say, token } from '../../experiments/lib/tokens.mjs';
-import { sleep, workers } from '../../experiments/lib/workers.mjs';
+import { RUNTIME_DATE, sleep, waitFor, workers } from '../../experiments/lib/workers.mjs';
 import { createInstaller } from '../../installer/installer.js';
+import { START, labelOf, packageBot } from '../../installer/package.js';
+import { ACCESS_TABLE } from '../../shared/access/d1-store.js';
 import { createApi } from '../../shared/adapter/api.js';
 import { InputFile } from '../../shared/adapter/files.js';
+import { KV_TABLE } from '../../shared/adapter/kv.js';
+import { UPDATES_TABLE } from '../../shared/adapter/once.js';
 
 const APP = fileURLToPath(new URL('../..', import.meta.url));
 const edition = process.env.EDITION ?? 'c3a3990';
@@ -226,10 +237,182 @@ async function form() {
   const button = await refusal(api.sendMessage({ chat_id: 1, text: 'x', reply_markup: { keyboard: [[{ text: 'x', request_users: 'x' }]] } }));
   say(`      a broken mark: "${mark}"; a broken button: "${button}"`);
   check('and it would have noticed a mistake', [mark, button].map((verdict) => /chat not found|accepted/i.test(verdict)), [false, false]);
+
+  // Receiving: a bot can fetch only files that it was given. Telegram gives every bot its own small pictures for the topics of groups.
+  // They say how large they are, so we can see whether every byte arrives.
+  const [icon] = await api.getForumTopicIconStickers();
+  const received = await api.getFileContent(icon.file_id);
+  check('a file from the real Telegram arrives complete, as bytes', [received instanceof Uint8Array, received.length], [true, icon.file_size]);
+  const invented = await refusal(api.getFileContent('invented'));
+  // The path is wrong on purpose, to see what Telegram's server for files answers.
+  const lost = await refusal(createApi(() => token(TELEGRAM), (url, options) => fetch(url.includes('/file/') ? `${url}x` : url, options)).getFileContent(icon.file_id));
+  say(`      an invented file: "${invented}"; a wrong path: "${lost}"`);
+  check('a file that doesn\'t exist gives an error', [invented, lost].includes('accepted'), false);
+}
+
+// --- Pictures to PDF ------------------------------------------------------------------------------------------------------------
+
+/** A JPEG file of a given size. Only its beginning is real, because the bot never looks at the rest. */
+function inventedPhoto(size) {
+  const begin = Buffer.from('ffd8ffe000104a46494600010100000100010000ffc00011080bd00fc003012200021101031101', 'hex');
+  return Buffer.concat([begin, randomBytes(size - begin.length - 2), Buffer.from('ffd9', 'hex')]);
+}
+
+/** The pictures of this test: 20 photos as Telegram sends them, and one large file. */
+function pictures() {
+  const folder = process.env.PHOTOS;
+  const found = folder ? readdirSync(folder).filter((name) => /\.jpe?g$/i.test(name)).sort().map((name) => readFileSync(join(folder, name))) : [];
+  const photos = found.filter(({ length }) => length < 1024 * 1024).slice(0, 20);
+  const large = found.find(({ length }) => length > 4 * 1024 * 1024 && length <= 5 * 1024 * 1024);
+  const real = photos.length;
+  while (photos.length < 20) photos.push(inventedPhoto(240 * 1024));
+  say(`      Pictures to PDF works with ${real} real photos, ${20 - real} invented ones, and ${large ? 'a real' : 'an invented'} large file`);
+  return [...photos, large ?? inventedPhoto(4.9 * 1024 * 1024)];
+}
+
+/**
+ * A program that plays Telegram for the bot. It hands out the pictures, and writes every other call into the bot's database, so that
+ * we can read it. Of a PDF, it writes down the fingerprint. Its files are called "file0", "file1" and so on.
+ */
+const TELEGRAM_PROGRAM = (count) => `${Array.from({ length: count }, (_, i) => `import file${i} from './file${i}.bin';`).join('\n')}
+const files = [${Array.from({ length: count }, (_, i) => `file${i}`).join(', ')}];
+export default { async fetch(request, env) {
+  if (request.method === 'GET') {
+    const [, number] = new URL(request.url).pathname.match(/^\\/file\\/bot1:invented\\/photos\\/(\\d+)\\.jpg$/) ?? [];
+    return number === undefined ? new Response('ready') : new Response(files[number]);
+  }
+  const method = new URL(request.url).pathname.split('/').at(-1);
+  let result = { message_id: 1 };
+  if (method === 'getFile') result = { file_path: 'photos/' + (await request.json()).file_id.slice(4) + '.jpg' };
+  else {
+    let what;
+    if (request.headers.get('Content-Type').startsWith('multipart/')) {
+      const form = await request.formData();
+      const digest = await crypto.subtle.digest('SHA-256', await form.get('document').arrayBuffer());
+      what = [form.get('caption'), [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('')];
+    } else {
+      const { text } = await request.json();
+      what = [text ?? null, null];
+    }
+    await env.DB.prepare('INSERT INTO test_calls (method, text, pdf) VALUES (?1, ?2, ?3)').bind(method, ...what).run();
+  }
+  return Response.json({ ok: true, result });
+} };`;
+
+/**
+ * Pictures to PDF. Here the bot must really receive files, so a second program plays Telegram, and the two are connected directly
+ * ("service binding"). For that, one line of the shared code is exchanged: the one that keeps the way to the internet.
+ * https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/
+ */
+async function pdf() {
+  const [place, telegram] = ['otb-live-pdf', 'otb-live-pdf-telegram'];
+  const clear = async () => { await w.removeProgram(place); await w.removeProgram(telegram); await w.removeDatabase(place); };
+  await clear();
+  try {
+    const all = pictures();
+    const { uuid } = await w.ensureDatabase(place);
+    await w.sql(uuid, `${ACCESS_TABLE}${KV_TABLE}${UPDATES_TABLE} UPDATE otb_access SET owner_id = 1 WHERE id = 1;
+      CREATE TABLE test_calls (id INTEGER PRIMARY KEY, method TEXT, text TEXT, pdf TEXT);`);
+    const base64 = (content) => Buffer.from(content).toString('base64');
+    await w.ensureProgram(telegram);
+    await cf.call('POST', `/accounts/${account}/workers/workers/${telegram}/versions?deploy=true`, {
+      main_module: START,
+      compatibility_date: RUNTIME_DATE,
+      bindings: [{ type: 'd1', name: 'DB', id: uuid }],
+      modules: [
+        { name: START, content_type: 'application/javascript+module', content_base64: base64(TELEGRAM_PROGRAM(all.length)) },
+        ...all.map((file, i) => ({ name: `file${i}.bin`, content_type: 'application/octet-stream', content_base64: base64(file) })),
+      ],
+    });
+
+    const bot = readBot(botFolder('pictures-to-pdf'));
+    const { modules } = readShared();
+    const ours = 'globalThis.fetch.bind(globalThis);';
+    if (!modules['otb/adapter/network.js'].includes(ours)) throw new Error('The line that we exchange has changed');
+    modules['otb/adapter/network.js'] = `import { env } from 'cloudflare:workers';\n${
+      modules['otb/adapter/network.js'].replace(ours, '(url, options) => env.TELEGRAM.fetch(url, options);')}`;
+    const { subdomain: { url } } = await w.ensureProgram(place);
+    await w.uploadVersion(place, START, packageBot(bot, modules), [
+      { type: 'd1', name: 'DB', id: uuid },
+      { type: 'service', name: 'TELEGRAM', service: telegram },
+      { type: 'secret_text', name: 'BOT_TOKEN', text: '1:invented' },
+      { type: 'secret_text', name: 'WEBHOOK_SECRET', text: 'invented' },
+    ]);
+    for (let good = 0; good < 8;) { // a new address answers unreliably at first
+      const { ready } = await waitFor(url, (status, body) => body === `OpenTgBots: ${labelOf(bot.description)}`);
+      if (!ready) throw new Error('The bot didn\'t wake up');
+      good += 1;
+      await sleep(500);
+    }
+
+    let updates = 0;
+    /** Deliver an update, as Telegram would. The numbers of the messages follow the order of these calls. */
+    const deliver = async (content, number = updates += 1) => {
+      const person = { from: { id: 1, first_name: 'Ann' } };
+      const chat = { id: 1, type: 'private' };
+      const update = content.data
+        ? { callback_query: { id: 'x', ...person, message: { message_id: 1, chat }, ...content } }
+        : { message: { message_id: number, date: number, ...person, chat, ...content } };
+      const answer = await fetch(url, {
+        method: 'POST',
+        headers: { 'X-Telegram-Bot-Api-Secret-Token': 'invented', 'User-Agent': 'otb-test/1.0' },
+        body: JSON.stringify({ update_id: number, ...update }),
+      });
+      return answer.text();
+    };
+    const photo = (i) => ({ photo: [{ file_id: `file${i}`, width: 1280, height: 960, file_size: all[i].length }] });
+    const document = (i) => ({ document: { file_id: `file${i}`, file_size: all[i].length } });
+    let seen = 0;
+    /** What the bot has sent since the last question. */
+    const calls = async () => {
+      const { results } = await w.sql(uuid, 'SELECT id, method, text, pdf FROM test_calls WHERE id > ? ORDER BY id', [seen]);
+      seen = results.at(-1)?.id ?? seen;
+      return results;
+    };
+    // The bot's own functions make the PDF here once more, on this computer. The fingerprints must be the same.
+    const [{ makePdf }, { readPicture }] = await Promise.all(['pdf', 'pictures'].map((name) => import(new URL(`../../../pictures-to-pdf/tgcloud/lib/${name}.js`, import.meta.url))));
+    const expected = (numbers) => createHash('sha256').update(makePdf(numbers.map((i) => readPicture(new Uint8Array(all[i]))))).digest('hex');
+    const upTo = (count) => Array.from({ length: count }, (_, i) => i);
+
+    const { reports, stop } = await listen(place);
+    /** Do one thing, check the PDF, and say how long Cloudflare computed for it. */
+    const scene = async (what, messages, numbers, atOnce = false) => {
+      reports.length = 0;
+      if (atOnce) await Promise.all(messages.map((message) => deliver(message)));
+      else for (const message of messages) await deliver(message);
+      const collected = await calls();
+      for (let i = 0; i < 6 && reports.length < messages.length; i += 1) await sleep(1000);
+      const collecting = reports.map(({ cpuTime }) => cpuTime);
+      reports.length = 0;
+      await deliver({ data: 'pdf' });
+      const made = (await calls()).filter(({ method }) => method === 'sendDocument');
+      check(`Pictures to PDF, ${what}: the PDF has the right pictures in the right order`, made.map(({ pdf: print }) => print), [expected(numbers)]);
+      for (let i = 0; i < 6 && reports.length < 1; i += 1) await sleep(1000);
+      const bytes = numbers.reduce((sum, i) => sum + all[i].length, 0);
+      say(`      ${what}, ${(bytes / 1024 / 1024).toFixed(1)} MB: collecting ${collecting.join(', ')} ms each, making the PDF ${reports.map(({ cpuTime, outcome }) => `${cpuTime} ms (${outcome})`).join(', ') || 'no report'}`);
+      return collected;
+    };
+    await scene('one photo in a fresh program', [photo(0)], [0]);
+    await scene('one photo again', [photo(1)], [1]);
+    const album = await scene('an album of ten that arrives all at once', upTo(10).map((i) => ({ media_group_id: '7', ...photo(i) })), upTo(10), true);
+    check('Pictures to PDF: an album gets one answer', album.map(({ method }) => method), ['sendMessage']);
+    await scene('an album of ten again', upTo(10).map((i) => ({ media_group_id: '8', ...photo(i) })), upTo(10), true);
+    // As many as one PDF can hold, counted as the bot does it.
+    let bytes = 0;
+    const most = upTo(20).filter((i) => { bytes += all[i].length; return bytes <= 5 * 1024 * 1024; });
+    await scene(`${most.length} photos`, most.map(photo), most);
+    await scene('a large file', [document(20)], [20]);
+    await scene('a large file again', [document(20)], [20]);
+    stop();
+    const { results } = await w.sql(uuid, 'SELECT key FROM otb_kv');
+    check('Pictures to PDF remembers no picture afterwards', results.filter(({ key }) => key.startsWith('picture:') || key === 'working'), []);
+  } finally {
+    await clear();
+  }
 }
 
 /** The scenes, and how the names of their programs on Cloudflare begin. "form" needs none. */
-const SCENES = { update: [update, 'otb-live-hello'], qr: [qr, 'otb-live-qr'], info: [info, 'otb-live-info'], form: [form, null] };
+const SCENES = { update: [update, 'otb-live-hello'], qr: [qr, 'otb-live-qr'], info: [info, 'otb-live-info'], pdf: [pdf, 'otb-live-pdf'], form: [form, null] };
 const names = process.argv.length > 2 ? process.argv.slice(2) : Object.keys(SCENES);
 const unknown = names.filter((name) => !Object.hasOwn(SCENES, name));
 if (unknown.length) throw new Error(`There is no "${unknown.join('", "')}". There are: ${Object.keys(SCENES).join(', ')}`);

@@ -129,8 +129,67 @@ test('no error ever contains the bot token', async () => {
   }
 });
 
+/** A Telegram that has one file. `file` answers the request for its content, and `getFile` the question where it is. */
+function withFile({ file, getFile = () => Response.json({ ok: true, result: { file_id: 'A', file_path: 'photos/file_1.jpg' } }) }) {
+  const asked = [];
+  const telegram = createApi(() => TOKEN, async (url, options) => {
+    asked.push([url, options?.body]);
+    return url.includes('/file/') ? file() : getFile();
+  });
+  return { telegram, asked };
+}
+
+test('a bot receives a file as bytes, and never sees its address', async () => {
+  const everyByte = Uint8Array.from({ length: 256 }, (_, i) => i);
+  const { telegram, asked } = withFile({ file: () => new Response(everyByte) });
+  const bytes = await telegram.getFileContent('A');
+  assert.ok(bytes instanceof Uint8Array);
+  assert.deepEqual(bytes, everyByte);
+  assert.deepEqual(asked, [
+    [`https://api.telegram.org/bot${TOKEN}/getFile`, '{"file_id":"A"}'],
+    [`https://api.telegram.org/file/bot${TOKEN}/photos/file_1.jpg`, undefined],
+  ]);
+});
+
+test('strange signs in the path of a file don\'t change the address', async () => {
+  const { telegram, asked } = withFile({
+    file: () => new Response('x'), getFile: () => Response.json({ ok: true, result: { file_path: 'documents/a b?c#d%.jpg' } }),
+  });
+  await telegram.getFileContent('A');
+  assert.equal(asked[1][0], `https://api.telegram.org/file/bot${TOKEN}/documents/a%20b%3Fc%23d%25.jpg`);
+});
+
+test('if a file can\'t be received, the error says why and never contains the token', async () => {
+  const address = `https://api.telegram.org/file/bot${TOKEN}/photos/file_1.jpg`;
+  /** A connection that breaks after the first bytes, with an error that contains the address. */
+  const broken = () => new Response(new ReadableStream({
+    pull(stream) { stream.enqueue(new Uint8Array(3)); stream.error(new Error(`lost ${address}`)); },
+  }));
+  const cases = [
+    [{ getFile: () => Response.json({ ok: false, error_code: 400, description: 'Bad Request: file is too big' }) }, /getFile: 400 .*too big/, 400],
+    [{ getFile: () => Response.json({ ok: true, result: { file_id: 'A' } }) }, /did not say where/, undefined],
+    [{ file: () => new Response(`no ${address}`, { status: 404 }) }, /getFileContent: 404/, 404],
+    [{ file: () => { throw new Error(`can't connect to ${address}`); } }, /could not be reached/, undefined],
+    [{ file: broken }, /could not be reached/, undefined],
+  ];
+  for (const [world, message, code] of cases) {
+    await assert.rejects(withFile({ file: assert.fail, ...world }).telegram.getFileContent('A'), (error) => {
+      assert.match(error.message, message);
+      assert.deepEqual([error instanceof BotApiError, error.code], [code !== undefined, code]);
+      assert.ok(!`${error.stack} ${JSON.stringify(error)} ${error.cause}`.includes(TOKEN));
+      return true;
+    });
+  }
+});
+
+test('receiving a file needs its file_id, and getFileStream is refused', async () => {
+  for (const wrong of [undefined, '', 5, { file_id: 'A' }]) await assert.rejects(api().getFileContent(wrong), /file_id/);
+  await assert.rejects(api().getFileStream('A'), /Use getFileContent/);
+  assert.deepEqual(sent, []); // Telegram wasn't even asked
+});
+
 test('a bot can\'t disconnect itself', async () => {
-  for (const method of ['setWebhook', 'deleteWebhook', 'DELETEWEBHOOK', 'getUpdates', 'logOut', 'close', 'getFileContent']) {
+  for (const method of ['setWebhook', 'deleteWebhook', 'DELETEWEBHOOK', 'getUpdates', 'logOut', 'close']) {
     await assert.rejects(api()[method]());
   }
   assert.deepEqual(sent, []);
