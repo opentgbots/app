@@ -372,3 +372,16 @@ Tried in a normal browser with a stand-in for Telegram: a refused window, a wind
   request did its work: the install succeeds each time, with one program and one database.
 
 **To be confirmed on the friend's Android phone:** that the page now opens.
+
+### After these fixes (28 December 2026)
+
+- **The way with a pasted key works.** "Connect my Cloudflare account" went smoothly for the owner.
+- **A friend had no trouble at all.** Not written down: the kind of phone and the time it took. More friends follow once there are
+  more bots to pick from.
+- **Telegram's "Too many tries" doesn't go away quickly.** The owner still saw it at a later try. How long it lasts is unknown. So
+  a test that creates bots should create few of them.
+- **Telegram on a Linux computer may warn: "The WebKitGTK library on your system is outdated and is known to be vulnerable".** This
+  isn't about our bot. WebKitGTK is the part that shows web pages in Linux programs. According to
+  [Telegram's source](https://github.com/desktop-app/lib_webview/blob/master/webview/platform/linux/webview_linux_webkitgtk.cpp),
+  it warns below version 2.54.3. The Telegram from Ubuntu's snap store used 2.52.6, which was also the newest one that Ubuntu 26.04
+  offered. This check is only in the part for Linux, so people on phones, Windows and Macs don't get this warning from it.
