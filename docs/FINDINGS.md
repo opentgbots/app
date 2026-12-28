@@ -110,6 +110,7 @@ an account whose Workers pages were never opened.
 7. `node experiments/exp4-check-code.mjs v1`
 8. `node experiments/exp1b-bot.mjs update`, then `node experiments/exp4-check-code.mjs v2`, and write to the bot.
 9. `node experiments/exp1b-bot.mjs remove`
+10. `node experiments/exp11-files.mjs`, or with parts of job names, for example `QR merge`. It needs only the Cloudflare token.
 
 ## The shared code on Cloudflare (26 December 2026)
 
@@ -385,3 +386,48 @@ Tried in a normal browser with a stand-in for Telegram: a refused window, a wind
   [Telegram's source](https://github.com/desktop-app/lib_webview/blob/master/webview/platform/linux/webview_linux_webkitgtk.cpp),
   it warns below version 2.54.3. The Telegram from Ubuntu's snap store used 2.52.6, which was also the newest one that Ubuntu 26.04
   offered. This check is only in the part for Linux, so people on phones, Windows and Macs don't get this warning from it.
+
+## Simple bots with files: experiment 11 (28 December 2026)
+
+`exp11-files.mjs` ran real code for three jobs on the test account: pictures to PDF, a link to a QR code, and merging PDF files.
+Cloudflare itself reported the computing time. Its free plan allows 10 ms per message. "First" is the first run in a fresh
+program, which is what a bot that is seldom used will mostly see. Where one number is missing, reports got lost.
+
+| Job | First runs | Middle of the later runs |
+| --- | --- | --- |
+| Our shared code alone, which comes on top of every job below | 5, 5 ms | 2 ms |
+| Photo to PDF, 300 kB, as Telegram sends photos | 2, 3 ms | 1 ms |
+| Ten photos to one PDF | 15, 20 ms | 15 ms |
+| JPEG file to PDF, 5 MB | 17 ms | 15 ms |
+| JPEG file to PDF, 20 MB | 139 ms | 183 ms |
+| PNG screenshot to PDF | 1, 1 ms | under 1 ms |
+| PNG with see-through parts, 500 x 500 | 25 ms | 27 ms |
+| PNG with see-through parts, phone screenshot | 278 ms | 277 ms |
+| Link of 40 letters to QR code | 11, 11 ms | 7 ms |
+| Link of 300 letters to QR code | 11, 9 ms | 7 ms |
+| Text of 1,000 letters to QR code | 20, 21 ms | 11 ms |
+| Merge two PDF files of 10 pages | 3 ms | 6 ms |
+| Merge two PDF files of 200 pages | 57, 122 ms | 70 ms |
+
+- **Pictures to PDF works**, because a PDF can hold a JPEG file, and most PNG files, exactly as they are. The time goes into copying
+  bytes, about 3 to 4 ms for each MB up to 5 MB. So the bot should accept about 5 MB for one PDF.
+- **PNG files with see-through parts don't fit.** They have to be unpacked and packed again. The bot should ask for the picture as
+  a photo instead; Telegram then turns it into a JPEG.
+- **QR codes work, but use the whole 10 ms at first.** The first version took 20 to 70 ms. A smaller picture (400 instead of 600
+  points or more) and comparing fewer patterns in large codes made it quicker.
+- **Merging works only for small and simple files.** Many newer PDF files compress their table of contents. Our code doesn't read
+  those, and Telegram Serverless documents no function for unpacking them. So merging is no simple bot.
+- **Cloudflare stopped none of these runs**, not even one of 441 ms. The limit isn't applied strictly to single messages. We
+  don't know when it is, and the endless loop of 26 December was stopped. So bots should be built for 10 ms, and may go a little
+  over it now and then.
+- **A program may make 50 calls to the outside per message.** Every picture costs two: asking where it is, and fetching it. So one
+  PDF can hold about 20 pictures.
+- **Telegram's own `sdk` already has functions for files**: `InputFile` for sending and `api.getFileContent` for receiving. Contract
+  version 2 can use the same names.
+
+How we checked the results: `qpdf`, `pdfinfo` and `pdftoppm` read the PDF files without complaint, and the pages looked right, also
+for a photo that the phone had stored sideways. For the four links of the friend test, our QR codes are the same as the printed ones,
+which phones had read. For one of the eight patterns that the standard allows, every field is equal.
+
+Not tested: real files from and to Telegram, and our new QR codes in front of a phone. The numbers for our shared code and for a
+job come from separate programs, so their sum is an estimate.
