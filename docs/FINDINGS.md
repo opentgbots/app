@@ -528,8 +528,8 @@ come from two runs. Where one is missing, the report got lost:
   then, and is stopped if it does so all the time. A person makes a PDF now and then, so we expect this to work, but we can't promise it.
 - **If Cloudflare stops the bot, no picture is lost.** The bot forgets the pictures only after the PDF was sent. The owner is asked to
   check, and can press the button again after a minute.
-- **Too many pictures become several PDFs.** One PDF holds 20 pictures or 5 MB. The bot refuses no picture for that, but says that the
-  others are waiting for the next press of the button.
+- **The bot takes 20 pictures at once** and leaves out the ones after the 20th, in the order of the chat. If the pictures are larger than
+  5 MB together, they become several PDFs, one for each press of the button.
 - **Every picture has an entry of its own in the storage**, under the number of its message. With one common list, two pictures that
   arrive at the same moment could overwrite each other. The numbers also give the order, whichever message arrives first. That a later
   message has a higher number is how Telegram behaves; its documentation doesn't say so for albums.
@@ -541,4 +541,14 @@ come from two runs. Where one is missing, the report got lost:
 
 `npm run test:bots -- pdf form` repeats these tests. Without the variable PHOTOS, it uses invented pictures.
 
-Not tested yet: photos from a real phone, and the PDF on an iPhone.
+**Tried by the owner on a phone (28 December 2026):** they reported that everything works fine. At their wish, the bot now also says how
+many pictures it has, for example "7 of 20", and 20 became a real maximum. Before, further pictures waited for the next PDF.
+
+- **Telegram doesn't say how many pictures an album has.** So the bot answers the first one and corrects the number in that answer. Only
+  one message at a time does so, and it counts again at the end. For an album of ten that arrived at once, that took one to three
+  corrections, and the last number was always right.
+- **Counting costs computing time.** Receiving a photo now takes 2 to 24 ms, mostly 4 to 11, when many arrive at once. Making the PDFs took
+  7 to 26 ms in this run. Cloudflare again stopped nothing.
+- **24 photos in three albums, all at once:** the first 20 end up in the PDF, and the answer says that no more fit.
+- **A new address on Cloudflare can answer "not found" for longer than our test waited.** Messages then don't reach the bot. The real
+  Telegram sends them again, and our test now does so too. The installer already waits for the address before it connects Telegram.

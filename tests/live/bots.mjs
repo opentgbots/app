@@ -5,7 +5,7 @@
  *   qr       the QR code bot gets links of different lengths. Cloudflare reports how long it computes
  *   info     Message Info gets a message of its owner, forwarded ones of all kinds, and a person picked with the button
  *   pdf      Pictures to PDF gets photos, an album, files and presses of its buttons, from a second program that plays Telegram
- *   form     the real Telegram reads the form in which files are sent, and the answers of Message Info. We also fetch a file from it
+ *   form     the real Telegram reads the form in which files are sent, and the answers of two bots. We also fetch a file from it
  *
  * It plays Telegram itself, with an invented bot token, so no real person or bot is involved. Only "form" asks the real Telegram
  * something as the test bot: it sends pictures and texts to a chat that doesn't exist, and fetches one of the small
@@ -238,6 +238,13 @@ async function form() {
   say(`      a broken mark: "${mark}"; a broken button: "${button}"`);
   check('and it would have noticed a mistake', [mark, button].map((verdict) => /chat not found|accepted/i.test(verdict)), [false, false]);
 
+  // The answer of Pictures to PDF, written and corrected, with its two buttons.
+  const [{ keyboard }, { status }] = await Promise.all(['keyboard', 'texts'].map((name) => import(new URL(`../../../pictures-to-pdf/tgcloud/lib/${name}.js`, import.meta.url))));
+  const answers = [1, 20].map((pictures) => ({ chat_id: 1, text: status(pictures, 20), reply_markup: keyboard }));
+  const both = await Promise.all(answers.flatMap((one) => [api.sendMessage(one), api.editMessageText({ ...one, message_id: 1 })].map(refusal)));
+  say(`      an answer of Pictures to PDF: "${both[0]}"; a correction: "${both[1]}"`);
+  check('Telegram understands the answers of Pictures to PDF', both.filter((verdict) => !/not found/i.test(verdict)), []);
+
   // Receiving: a bot can fetch only files that it was given. Telegram gives every bot its own small pictures for the topics of groups.
   // They say how large they are, so we can see whether every byte arrives.
   const [icon] = await api.getForumTopicIconStickers();
@@ -303,13 +310,17 @@ export default { async fetch(request, env) {
  * Pictures to PDF. Here the bot must really receive files, so a second program plays Telegram, and the two are connected directly
  * ("service binding"). For that, one line of the shared code is exchanged: the one that keeps the way to the internet.
  * https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/
+ *
+ * @param {string} place the name of the program. Each part of the test has programs and a database of its own, so that the parts can
+ *   run at the same time
+ * @param {Buffer[]} all the pictures
+ * @param {(tools: object) => Promise<void>} work the part
  */
-async function pdf() {
-  const [place, telegram] = ['otb-live-pdf', 'otb-live-pdf-telegram'];
+async function pdfPart(place, all, work) {
+  const telegram = `${place}-telegram`;
   const clear = async () => { await w.removeProgram(place); await w.removeProgram(telegram); await w.removeDatabase(place); };
   await clear();
   try {
-    const all = pictures();
     const { uuid } = await w.ensureDatabase(place);
     await w.sql(uuid, `${ACCESS_TABLE}${KV_TABLE}${UPDATES_TABLE} UPDATE otb_access SET owner_id = 1 WHERE id = 1;
       CREATE TABLE test_calls (id INTEGER PRIMARY KEY, method TEXT, text TEXT, pdf TEXT);`);
@@ -346,6 +357,8 @@ async function pdf() {
     }
 
     let updates = 0;
+    const problems = []; // messages that the bot didn't handle normally
+    let again = 0; // how often we had to send a message again
     /** Deliver an update, as Telegram would. The numbers of the messages follow the order of these calls. */
     const deliver = async (content, number = updates += 1) => {
       const person = { from: { id: 1, first_name: 'Ann' } };
@@ -353,12 +366,22 @@ async function pdf() {
       const update = content.data
         ? { callback_query: { id: 'x', ...person, message: { message_id: 1, chat }, ...content } }
         : { message: { message_id: number, date: number, ...person, chat, ...content } };
-      const answer = await fetch(url, {
+      const request = {
         method: 'POST',
         headers: { 'X-Telegram-Bot-Api-Secret-Token': 'invented', 'User-Agent': 'otb-test/1.0' },
         body: JSON.stringify({ update_id: number, ...update }),
-      });
-      return answer.text();
+      };
+      let answer = await fetch(url, request);
+      // Some of Cloudflare's computers don't know a new program for a while and answer "not found". Telegram then sends the message
+      // again, with the same number. If the bot itself had been cut off, it would now say "repeated", which is a problem below.
+      for (let i = 0; i < 25 && !answer.ok; i += 1) {
+        again += 1;
+        await sleep(1000);
+        answer = await fetch(url, request);
+      }
+      const verdict = (await answer.text()).replace(/<[^>]*>|\s+/g, ' ').trim().slice(0, 100);
+      if (verdict !== 'owner') problems.push(`message ${number}: ${answer.status} ${verdict}`);
+      return verdict;
     };
     const photo = (i) => ({ photo: [{ file_id: `file${i}`, width: 1280, height: 960, file_size: all[i].length }] });
     const document = (i) => ({ document: { file_id: `file${i}`, file_size: all[i].length } });
@@ -386,29 +409,46 @@ async function pdf() {
       reports.length = 0;
       await deliver({ data: 'pdf' });
       const made = (await calls()).filter(({ method }) => method === 'sendDocument');
+      check(`Pictures to PDF, ${what}: the bot handled every message once`, problems.splice(0), []);
       check(`Pictures to PDF, ${what}: the PDF has the right pictures in the right order`, made.map(({ pdf: print }) => print), [expected(numbers)]);
       for (let i = 0; i < 6 && reports.length < 1; i += 1) await sleep(1000);
       const bytes = numbers.reduce((sum, i) => sum + all[i].length, 0);
       say(`      ${what}, ${(bytes / 1024 / 1024).toFixed(1)} MB: collecting ${collecting.join(', ')} ms each, making the PDF ${reports.map(({ cpuTime, outcome }) => `${cpuTime} ms (${outcome})`).join(', ') || 'no report'}`);
       return collected;
     };
-    await scene('one photo in a fresh program', [photo(0)], [0]);
-    await scene('one photo again', [photo(1)], [1]);
-    const album = await scene('an album of ten that arrives all at once', upTo(10).map((i) => ({ media_group_id: '7', ...photo(i) })), upTo(10), true);
-    check('Pictures to PDF: an album gets one answer', album.map(({ method }) => method), ['sendMessage']);
-    await scene('an album of ten again', upTo(10).map((i) => ({ media_group_id: '8', ...photo(i) })), upTo(10), true);
-    // As many as one PDF can hold, counted as the bot does it.
-    let bytes = 0;
-    const most = upTo(20).filter((i) => { bytes += all[i].length; return bytes <= 5 * 1024 * 1024; });
-    await scene(`${most.length} photos`, most.map(photo), most);
-    await scene('a large file', [document(20)], [20]);
-    await scene('a large file again', [document(20)], [20]);
+    await work({ scene, photo, document, upTo });
     stop();
+    say(`      ${place}: ${again} deliveries had to be repeated, because the address was still new`);
     const { results } = await w.sql(uuid, 'SELECT key FROM otb_kv');
-    check('Pictures to PDF remembers no picture afterwards', results.filter(({ key }) => key.startsWith('picture:') || key === 'working'), []);
+    check('Pictures to PDF remembers no picture afterwards', results.filter(({ key }) => !key.startsWith('answered:')), []);
   } finally {
     await clear();
   }
+}
+
+/** Both parts of the test of Pictures to PDF. */
+async function pdf() {
+  const all = pictures();
+  await allOf([
+    pdfPart('otb-live-pdf-1', all, async ({ scene, photo, upTo }) => {
+      await scene('one photo in a fresh program', [photo(0)], [0]);
+      await scene('one photo again', [photo(1)], [1]);
+      for (const [what, group] of [['an album of ten that arrives all at once', '7'], ['an album of ten again', '8']]) {
+        const answers = await scene(what, upTo(10).map((i) => ({ media_group_id: group, ...photo(i) })), upTo(10), true);
+        check(`Pictures to PDF, ${what}: one answer, which ends with the right number`,
+          [answers.filter(({ method }) => method === 'sendMessage').length, answers.at(-1).text.slice(0, 26)], [1, 'I have 10 of 20 pictures. ']);
+        say(`      the answer was written once and corrected ${answers.length - 1} times`);
+      }
+    }),
+    pdfPart('otb-live-pdf-2', all, async ({ scene, photo, document, upTo }) => {
+      // More than the bot takes. The pictures are used twice, so that there are enough of them. They arrive at once, as from a phone.
+      const many = upTo(24).map((i) => ({ media_group_id: `9${Math.floor(i / 10)}`, ...photo(i % 20) }));
+      const answers = await scene('24 photos at once, of which 20 fit', many, upTo(20), true);
+      check('Pictures to PDF: the last answer says that no more fit', answers.at(-1).text.startsWith('I have 20 of 20 pictures, and I can\'t take more'), true);
+      await scene('a large file', [document(20)], [20]);
+      await scene('a large file again', [document(20)], [20]);
+    }),
+  ]);
 }
 
 /** The scenes, and how the names of their programs on Cloudflare begin. "form" needs none. */
