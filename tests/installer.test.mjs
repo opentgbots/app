@@ -341,6 +341,8 @@ test('the same bot can be installed twice, and each copy has its own life', asyn
   await installer.remove(places[1]);
   assert.equal(await installer.isAwake(places[0]), true);
   assert.equal(await installer.isAwake(places[1]), false);
+  world.slow = 12; // a new address: most requests fail at first
+  assert.equal(await installer.isAwake(places[0]), true, 'a few failures don\'t mean that a bot is down');
   assert.equal(await world.write(1, 'still there?'), 'owner');
 
   // One bot can't be updated with the code of another.

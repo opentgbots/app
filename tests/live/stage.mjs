@@ -97,4 +97,4 @@ createWebServer(async (request, response) => {
   const answer = await stage(url, body?.toString()) ?? await server.fetch(new Request(url, { method: request.method, headers: request.headers, body }), env);
   response.writeHead(answer.status, Object.fromEntries(answer.headers));
   response.end(Buffer.from(await answer.arrayBuffer()));
-}).listen(PORT, 'localhost', () => console.log(`Open ${ORIGIN}. A token to paste: ${BOT_TOKEN}`));
+}).listen(PORT, 'localhost', () => console.log(`Open ${ORIGIN}. To paste: the bot token ${BOT_TOKEN}, the Cloudflare key ${CLOUDFLARE_TOKEN}`));

@@ -10,6 +10,10 @@
  * The access lasts one hour. A second text, the "refresh token", gets a new one without asking the person again. Only
  * that second text is saved, and it changes with every use.
  *
+ * There is a second way, for as long as Cloudflare refuses the "Authorize" page to people outside our own account: the
+ * person creates a key in their Cloudflare account and pastes it. Cloudflare calls it an "API token". It is simpler for
+ * us, but not for the person, and it works until they delete it at Cloudflare.
+ *
  * This file calls Cloudflare's sign-in directly, not through our server. Cloudflare allows that for pages whose address
  * was given when registering the app.
  */
@@ -49,7 +53,32 @@ export function createAccess({ vault, ask, origin, send = (...call) => fetch(...
     return answer.access_token;
   }
 
+  /**
+   * Give the access back: Cloudflare ends it, and the phone forgets it.
+   * @returns {Promise<boolean>} false if Cloudflare didn't confirm. The phone has forgotten the access anyway. A pasted
+   *   key is only forgotten: it has no right to end itself, so the person must delete it at Cloudflare
+   */
+  async function forget() {
+    const saved = JSON.parse(await vault.get('refresh') ?? 'null');
+    await vault.remove('refresh');
+    await vault.remove('pasted');
+    if (!saved) return true;
+    return post(REVOKE, { client_id: saved.clientId, token: saved.token }).then((response) => response.ok, () => false);
+  }
+
   return {
+    forget,
+
+    /** Keep a key that the person has pasted, in place of any other access. Try it out before calling this. */
+    async paste(key) {
+      await forget();
+      await vault.remove('sign-in');
+      await vault.set('pasted', key);
+    },
+
+    /** Did the access come from a pasted key? */
+    isPasted: async () => Boolean(await vault.get('pasted')),
+
     /**
      * Prepare the link to Cloudflare's page.
      *
@@ -86,26 +115,22 @@ export function createAccess({ vault, ask, origin, send = (...call) => fetch(...
       // later, and then there is no such sign-in any more.
       if (!started || started.state !== state) return null;
       await vault.remove('sign-in');
-      return exchange(started.clientId, {
+      const token = await exchange(started.clientId, {
         grant_type: 'authorization_code', redirect_uri: `${origin}/back`, code, code_verifier: started.secret,
       });
-    },
-
-    /** Get a new access token without the person. Null if there is no saved access, or if it has ended. */
-    async renew() {
-      const saved = JSON.parse(await vault.get('refresh') ?? 'null');
-      return saved && exchange(saved.clientId, { grant_type: 'refresh_token', refresh_token: saved.token });
+      if (token) await vault.remove('pasted'); // only one access at a time
+      return token;
     },
 
     /**
-     * Give the access back: Cloudflare ends it, and the phone forgets it.
-     * @returns {Promise<boolean>} false if Cloudflare didn't confirm. The phone has forgotten the access anyway
+     * Get an access token without the person. Null if there is no saved access, or if it has ended. A pasted key can't be
+     * renewed: it comes back unchanged, even if it no longer works.
      */
-    async forget() {
+    async renew() {
+      const pasted = await vault.get('pasted');
+      if (pasted) return pasted;
       const saved = JSON.parse(await vault.get('refresh') ?? 'null');
-      await vault.remove('refresh');
-      if (!saved) return true;
-      return post(REVOKE, { client_id: saved.clientId, token: saved.token }).then((response) => response.ok, () => false);
+      return saved && exchange(saved.clientId, { grant_type: 'refresh_token', refresh_token: saved.token });
     },
   };
 }

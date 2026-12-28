@@ -28,6 +28,9 @@ const ADDRESS_MS = 180_000;
  * earlier than in others, so for about 30 seconds good and bad answers can alternate.
  */
 const NEW_ADDRESS_ANSWERS = 5;
+/** How patiently we ask whether a bot is running: so many requests at once, and so many times. */
+const AWAKE_AT_ONCE = 5;
+const AWAKE_ROUNDS = 6;
 /** How long we wait for the cleanup program. Its address already works, so this is short. */
 const CLEANUP_MS = 60_000;
 
@@ -485,13 +488,25 @@ export function createInstaller({
     }));
   }
 
-  /** Does the bot's public address answer right now? Asks once and doesn't wait. */
+  /** Does the bot answer at its public address? A "yes" comes at once, a "no" only after some seconds. */
   async function isAwake(place) {
-    try {
-      const response = await send(await cloudflare.addressOf(nameOf(place)), { headers: { 'User-Agent': 'OpenTgBots/1.0' } });
-      return (await response.text()).startsWith('OpenTgBots: ');
-    } catch {
-      return false;
+    /** Ask once. Every error counts as "no". */
+    const answers = async (url) => {
+      try {
+        const response = await send(url, { headers: { 'User-Agent': 'OpenTgBots/1.0' } });
+        return (await response.text()).startsWith('OpenTgBots: ');
+      } catch {
+        return false;
+      }
+    };
+    const url = await cloudflare.addressOf(nameOf(place)).catch(() => null);
+    if (!url) return false;
+    // For about half a minute after an install, many of Cloudflare's data centres don't know the new address yet, so a
+    // healthy bot often seems to be missing. One good answer proves that it runs. Only many bad ones mean that it doesn't.
+    for (let round = 1; ; round += 1) {
+      if ((await Promise.all(Array.from({ length: AWAKE_AT_ONCE }, () => answers(url)))).includes(true)) return true;
+      if (round === AWAKE_ROUNDS) return false;
+      await pause(1000);
     }
   }
 

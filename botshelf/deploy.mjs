@@ -9,7 +9,8 @@
  *   TELEGRAM_BOT_TOKEN        the test bot. While BotShelf uses it, no other program can: a Telegram bot delivers its
  *                             messages to one address only
  *   CLOUDFLARE_ACCOUNT_TOKEN  the test account, as for the other experiments
- *   CLOUDFLARE_OAUTH_TOKEN    the same account, only with the permission "OAuth Client Write"
+ *   CLOUDFLARE_OAUTH_TOKEN    the same account, only with the permission "OAuth Client Write". Needed only for the first
+ *                             install and for removing. An update finds the registration in the running version
  *
  * References:
  *   https://core.telegram.org/bots/api#setmysettings
@@ -67,6 +68,9 @@ const ourApps = async () => (await oauthApps('GET')).filter((app) => app.client_
 
 /** Register BotShelf at Cloudflare, or find the registration from last time. Returns its public number. */
 async function registerApp(origin) {
+  // The running version knows the number. So an update needs no extra token, and that one can be deleted after the install.
+  const known = (await cloudflare.runningVersion(NAME))?.bindings?.find((binding) => binding.name === 'OAUTH_CLIENT_ID')?.text;
+  if (known) return known;
   const back = `${origin}/back`;
   const existing = (await ourApps()).find((app) => app.redirect_uris.includes(back));
   if (existing) return existing.client_id;

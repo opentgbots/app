@@ -5,6 +5,7 @@
  * a test version, so there is only one bot to pick, Hello World.
  */
 
+import { createCloudflare, tokenLink } from '/installer/cloudflare.js';
 import { createInstaller, isOlder, placeFor } from '/installer/installer.js';
 import { createAccess } from './access.js';
 import { createLetters } from './letters.js';
@@ -20,9 +21,9 @@ const access = createAccess({ vault, ask, origin: window.location.origin });
 const letters = createLetters(ask);
 
 /** The parts of the page. Exactly one is visible. */
-const PARTS = ['loading', 'access', 'waiting', 'home', 'add', 'making', 'bot', 'stored'];
-/** From here, "Back" leads to the shelf. While something is being installed, there is no way back. */
-const WITH_BACK = ['add', 'bot', 'stored'];
+const PARTS = ['loading', 'access', 'connect', 'waiting', 'home', 'add', 'making', 'bot', 'stored'];
+/** From here, "Back" leads to the shelf, or to the first page if there is no access yet. While something is being installed, there is no way back. */
+const WITH_BACK = ['connect', 'add', 'bot', 'stored'];
 
 /** The steps of an install in the installer's order, in words for people. */
 const STEPS = {
@@ -145,7 +146,8 @@ async function askForAccess() {
 /**
  * Do something in the person's Cloudflare account.
  *
- * The access lasts only an hour. If it has ended, we renew it and try once more. The person notices nothing.
+ * The access lasts only an hour. If it has ended, we renew it and try once more. The person notices nothing. A pasted key
+ * can't be renewed. If Cloudflare refuses it, the person has deleted it, or it has reached its last day.
  * @param {(installer: object) => Promise<any>} work
  * @param {(step: string) => void} [onStep]
  */
@@ -155,10 +157,11 @@ async function inAccount(work, onStep) {
     return await attempt();
   } catch (error) {
     if (error.code !== 'cloudflare-token') throw error;
+    const refused = accessToken;
     accessToken = await access.renew();
-    if (accessToken) return attempt();
+    if (accessToken && accessToken !== refused) return attempt();
     await askForAccess();
-    throw new Error('Cloudflare wants to ask you again. Please press "Continue to Cloudflare".');
+    throw new Error('Cloudflare no longer lets us in. Your bots keep running. Please connect your account again.');
   }
 }
 
@@ -198,6 +201,34 @@ function goToCloudflare() {
 }
 for (const id of ['allow', 'again']) part(id).addEventListener('click', () => { say(''); goToCloudflare(); });
 part('stop').addEventListener('click', () => show('access'));
+
+// --- The other way to Cloudflare: a pasted key -----------------------------------------------------------------------------
+
+part('to-connect').addEventListener('click', () => { say(''); show('connect'); });
+/** Cloudflare's pages open in the browser. This page stays open behind it. */
+for (const [id, link] of [
+  ['sign-up', 'https://dash.cloudflare.com/sign-up'],
+  ['key-form', tokenLink('OpenSourceBots')],
+  ['keys', 'https://dash.cloudflare.com/?to=/:account/settings/api-tokens'],
+]) part(id).addEventListener('click', () => telegram.openLink(link));
+
+onPress('use-key', async () => {
+  const key = part('key').value.trim();
+  if (!key) throw new Error('Paste your key first.');
+  // BotFather's tokens begin with a number and a colon. People have to handle both kinds, so they may mix them up.
+  if (/^\d+:/.test(key)) throw new Error('This is a bot\'s token from BotFather. Here you need the key from Cloudflare. It starts with "cfat_".');
+  try {
+    await createCloudflare(key, forInstaller).tryToken();
+  } catch (error) {
+    if (error.code !== 'cloudflare-token') throw error; // for example no internet. The key stays in the field
+    throw new Error('Cloudflare doesn\'t accept this key. Did you copy all of it? If it still doesn\'t work, create a new one with step 2.');
+  }
+  await access.paste(key);
+  part('key').value = '';
+  accessToken = key;
+  await openShelf();
+  say(bots.length ? 'Connected. Welcome back.' : 'Connected. Now add your first bot.', 'good');
+});
 
 // --- The shelf ---------------------------------------------------------------------------------------------------------
 
@@ -381,10 +412,16 @@ onPress('remove', async () => {
 
 onPress('forget', async () => {
   if (!await isSure('Are you sure?', 'Your bots keep running. But without Cloudflare, you can\'t see your Bot Shelf, and you can\'t change your bots from '
-    + 'here. To get everything back, just continue to the same Cloudflare account again.', 'Forget')) return;
+    + 'here. To get everything back, just connect the same Cloudflare account again.', 'Forget')) return;
+  const pasted = await access.isPasted();
   const ended = await access.forget();
   await askForAccess();
-  say(ended ? 'The access has ended, and your bots keep running. To see your Bot Shelf again, continue to Cloudflare.'
+  if (pasted) {
+    show('connect'); // the link for deleting the key is there
+    say('Your phone has forgotten the key, and your bots keep running. The key itself still works. To end it, delete "OpenSourceBots" with the link at the end of this page.');
+    return;
+  }
+  say(ended ? 'The access has ended, and your bots keep running. To see your Bot Shelf again, connect the same Cloudflare account.'
     : 'Your bots keep running. This phone has forgotten the access, but Cloudflare didn\'t confirm. You can end it in your Cloudflare profile.', ended ? 'good' : 'bad');
 });
 
@@ -432,7 +469,7 @@ async function start() {
 
   if (!accessToken) {
     await askForAccess();
-    if (!await vault.isSafe()) say('This Telegram has no safe place for your access. You will have to allow it again next time.');
+    if (!await vault.isSafe()) say('This Telegram can\'t keep your access safely, so it forgets it when you close this page. Better use your phone.');
     return;
   }
   // The other button "Continue" brings a note about a new bot along. An old button for a bot that has already moved in

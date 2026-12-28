@@ -28,20 +28,47 @@
 
     <section id="access" hidden>
       <h1>Your own bots, on your own shelf</h1>
-      <p>Pick a bot, and get your own private copy of it. It takes about two minutes, and you don't need to know anything about computers.</p>
+      <p>Pick a bot, and get your own private copy of it. You don't need to know anything about computers.</p>
       <div class="card">
         <h2>First, a home for your bots</h2>
         <p>Your bots live in an account at Cloudflare, a company that runs programs on the internet. The account is free, and it belongs to you.</p>
-        <p>On the next page, sign in or sign up, then press "Authorize". This allows Open-Source Bots to put programs and databases into your account.</p>
+        <p>You connect it to Open-Source Bots once. That takes about 15 minutes if you have no account yet. Afterwards, a new bot takes about two.</p>
         <p>Been here before? Use the same Cloudflare account, and your Bot Shelf comes back.</p>
-        <button id="allow">Continue to Cloudflare</button>
-        <p class="hint">Test version: for now, Cloudflare lets in only the makers of this bot. It refuses everybody else after the sign-in.</p>
+        <!-- Once Cloudflare lets everybody use "Authorize", that button becomes the main one, and the key the other way. -->
+        <button id="to-connect">Connect my Cloudflare account</button>
+        <button id="allow" class="quiet">Continue with "Authorize"</button>
+        <p class="hint">Test version: "Authorize" will be the easy way for everybody. For now, Cloudflare allows it only to the makers of this bot.</p>
       </div>
       <div class="card later">
         <h2>No account of your own? <span class="tag">Maybe later</span></h2>
         <p>One day, we may offer to run your bots for you. You can't choose this yet. If it comes, your bot's data would be with us instead of with you, and you would see a full list of it before you decide.</p>
       </div>
       <button class="link to-stored">What we store</button>
+    </section>
+
+    <section id="connect" hidden>
+      <h1>Connect Cloudflare</h1>
+      <p>You create a key at Cloudflare and paste it here. Cloudflare calls it a "token".</p>
+      <div class="card">
+        <h2>1. Your free account</h2>
+        <p>Sign up, then open the link in the e-mail that Cloudflare sends you. Skip everything else that it offers. You never need a bank card.</p>
+        <button id="sign-up" class="quiet">Sign up at Cloudflare</button>
+        <p class="hint">You already have an account? Go on with step 2.</p>
+      </div>
+      <div class="card">
+        <h2>2. Your key</h2>
+        <p>This opens a form that is already filled in. Change nothing. At its end, press "Review token", then "Create token", and copy the key.</p>
+        <button id="key-form" class="quiet">Open the form</button>
+        <p class="hint">You see another page? Come back and press this button again. Cloudflare shows the key only once.</p>
+      </div>
+      <div class="card">
+        <h2>3. Paste it here</h2>
+        <input id="key" type="password" autocomplete="off" aria-label="Key from Cloudflare" placeholder="cfat_…">
+        <button id="use-key">Connect</button>
+      </div>
+      <p class="hint">The key works like a password, so show it to nobody. It opens all programs and databases in this Cloudflare account. If you already use Cloudflare for something else, better make a new account.</p>
+      <p class="hint">Your phone keeps the key. It passes through our server while you use this page, and we don't keep it. It works until you delete it at Cloudflare.</p>
+      <button id="keys" class="link">See and delete my keys at Cloudflare</button>
     </section>
 
     <section id="waiting" class="middle" hidden>

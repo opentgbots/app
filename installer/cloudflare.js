@@ -33,6 +33,21 @@ const TOKEN_ERRORS = [6003, 9109, 10000];
 /** Status 403 also means "you have too many programs". That has nothing to do with the token. */
 const TOO_MANY_PROGRAMS = 10037;
 
+/**
+ * The page on Cloudflare where people create a token, with the permissions already filled in.
+ * https://developers.cloudflare.com/fundamentals/api/how-to/account-owned-token-template/
+ * @param {string} name how the token is called in Cloudflare's list, so that people find it again. Without spaces
+ */
+export function tokenLink(name) {
+  const permissions = [
+    { key: 'workers_scripts', type: 'edit' }, // programs, their secrets and their public addresses
+    { key: 'd1', type: 'edit' }, // databases
+  ];
+  // An address may not contain characters such as { or ", so the list has to be encoded.
+  return `https://dash.cloudflare.com/?to=/:account/api-tokens&permissionGroupKeys=${
+    encodeURIComponent(JSON.stringify(permissions))}&name=${encodeURIComponent(name)}`;
+}
+
 /** An error answer from Cloudflare. It keeps the status and the error numbers, so callers can react to them. */
 export class CloudflareError extends InstallerError {
   /**
@@ -153,6 +168,14 @@ export function createCloudflare(token, send) {
     }
   }
 
+  /**
+   * Try the token out: does it open one account, and may it work with databases and programs there? Fails with the code
+   * "cloudflare-token" if not. It only reads, so a token that may look but not change anything is noticed later.
+   */
+  async function tryToken() {
+    await Promise.all([call('GET', '/d1/database?per_page=1000'), publicName()]);
+  }
+
   // --- Programs ----------------------------------------------------------------------------
 
   /** Find a program by name, or return null. */
@@ -267,7 +290,7 @@ export function createCloudflare(token, send) {
     .map((database) => database.name).filter((name) => name.startsWith(PREFIX));
 
   return {
-    addressOf, ensurePublicName, findProgram, ensureProgram, uploadVersion, runningVersion, removeProgram,
+    tryToken, addressOf, ensurePublicName, findProgram, ensureProgram, uploadVersion, runningVersion, removeProgram,
     findDatabase, ensureDatabase, sql, removeDatabase, listDatabases,
   };
 }

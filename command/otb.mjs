@@ -13,6 +13,7 @@ import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { tokenLink } from '../installer/cloudflare.js';
 import { createInstaller } from '../installer/installer.js';
 import { readBot, readShared } from './files.mjs';
 import { CLOUDFLARE, TELEGRAM, USUAL_FILE, createTokenFile, onlyTokenFile, readTokenFile } from './tokens.mjs';
@@ -47,20 +48,6 @@ const STEPS = {
   disconnected: 'Finished with Telegram',
   deleted: 'The program and its database are deleted',
 };
-
-/**
- * The page on Cloudflare where people create a token, with the permissions already filled in.
- * https://developers.cloudflare.com/fundamentals/api/how-to/account-owned-token-template/
- */
-export function tokenLink() {
-  const permissions = [
-    { key: 'workers_scripts', type: 'edit' }, // programs, their secrets and their public addresses
-    { key: 'd1', type: 'edit' }, // databases
-  ];
-  // An address may not contain characters such as { or ", so the list has to be encoded.
-  return `https://dash.cloudflare.com/?to=/:account/api-tokens&permissionGroupKeys=${
-    encodeURIComponent(JSON.stringify(permissions))}&name=OpenTgBots`;
-}
 
 /** Turn a typed answer into the type that its question wants. The installer then checks whether it fits. */
 export function toAnswer(question, text) {
@@ -180,7 +167,7 @@ function prepare(file) {
   console.log(`${createTokenFile(file) ? 'Made an empty token file' : 'There is already a token file, which stays as it is'}: ${file}
 
 1. Cloudflare token. Open this link, check the two permissions, create the token and copy it:
-   ${tokenLink()}
+   ${tokenLink('OpenTgBots')}
 2. Bot token. Write /newbot to @BotFather in Telegram and copy the token it gives you.
 
 Paste both into the file, each after its = sign. Its folder is hidden, so open the file from the terminal with a text

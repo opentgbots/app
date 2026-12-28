@@ -108,7 +108,7 @@ export function createServer(files, send = (...call) => fetch(...call)) {
     } else if (change) {
       // Telegram sends this for a new bot, a new token and a new owner, without saying which. This message exists only in
       // the test version: it shows us what we still hear after the owner has revoked the token (experiment 10).
-      await telegram(env, 'sendMessage', { chat_id: change.user.id, text: `(Test) Telegram told me that @${change.bot.username} is new or has changed.` })
+      await telegram(env, 'sendMessage', { chat_id: change.user.id, text: `(Only for our test, you can ignore this.) Telegram told me that @${change.bot.username} is new or has changed.` })
         .catch(() => {}); // the person may have blocked us, and then there is nobody to tell
     }
     return new Response('OK');

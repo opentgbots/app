@@ -308,3 +308,23 @@ tried as well, and couldn't get in.
 `npm run test:botshelf` now also installs, updates and removes a bot through the real server.
 
 Still to try on a phone: what BotShelf can still do after the owner has revoked the new bot's token.
+
+### Letting friends in without a web domain (28 December 2026)
+
+Until our registration at Cloudflare is public, "Authorize" works only for members of our own account. So the page has a second
+way: the person creates a token at Cloudflare with our prefilled link, which worked in the friend test, and pastes it. The page
+calls it a "key".
+
+- The page tries the key out before keeping it: does it open one account, and may it work with programs and databases there?
+- **Forgetting such a key doesn't end it.** It works until its owner deletes it at Cloudflare. After "Authorize", in contrast, an
+  access lasts an hour, and "Forget" ends it at Cloudflare too. The page and the record of what we store say so.
+- Cloudflare's documentation names no way to fill in an end date through the link. People can choose one in the form.
+- In the live check, a real key is accepted and an invented one refused, and a bot is installed, updated and removed with it.
+- Not tried yet: this way on a phone, and in a brand-new account of somebody else.
+
+**A healthy new bot can look dead.** The live check failed once because of this. In the first 35 seconds after an install, 10 of
+21 single questions to three new bots got no good answer, although the installer had already seen five good ones in a row. The
+shelf would have said "Not answering". It now asks up to 30 times, and one good answer is enough. The comparison with the
+published code was right every time, because it doesn't use the bot's address.
+
+Updating BotShelf no longer needs the token with the permission "OAuth Client Write".

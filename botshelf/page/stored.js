@@ -21,6 +21,7 @@ export const RECORD = [
     title: 'Passes through us, and isn\'t kept',
     lines: [
       'Your access to Cloudflare, with everything that this page does there. Cloudflare doesn\'t let a page do this alone.',
+      'If you pasted a key from Cloudflare, that key. With "Authorize", what passes through ends after an hour. A pasted key works until you delete it at Cloudflare.',
       'Your bot\'s token, while the bot is being installed.',
       'What you write to Open-Source Bots in the chat. We don\'t read it; we only answer with a button.',
     ],
@@ -34,7 +35,10 @@ export const RECORD = [
   },
   {
     title: 'On your phone',
-    lines: ['The key that renews your access to Cloudflare, in Telegram\'s safe storage. "Forget my Cloudflare access" ends it.'],
+    lines: [
+      'Your key to Cloudflare, in Telegram\'s safe storage. "Forget my Cloudflare access" deletes it there.',
+      'After "Authorize", this also ends the access at Cloudflare. A key that you pasted has to be deleted at Cloudflare too.',
+    ],
   },
   {
     title: 'In your own Cloudflare account',

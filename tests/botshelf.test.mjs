@@ -14,6 +14,7 @@ import { createVault } from '../botshelf/page/vault.js';
 import { readInitData, readNote, writeNote } from '../botshelf/proof.js';
 import { createServer } from '../botshelf/server.js';
 import { readShared } from '../command/files.mjs';
+import { createCloudflare, tokenLink } from '../installer/cloudflare.js';
 import { createInstaller } from '../installer/installer.js';
 import { fakeMailboxes } from './helpers/fake-mailbox.mjs';
 import { ACCOUNT, BOT_TOKEN, CLOUDFLARE_TOKEN, fakeWorld } from './helpers/fake-world.mjs';
@@ -280,6 +281,48 @@ test('from "Authorize" back into the chat, then renew and forget', async () => {
   assert.equal(await access.forget(), true);
   assert.equal(await access.renew(), null);
   assert.equal(safe.data.size, 0);
+});
+
+test('a pasted key replaces "Authorize", stays on the phone, and is forgotten', async () => {
+  const safe = memory();
+  const signIn = fakeSignIn();
+  const revoked = [];
+  const access = createAccess({
+    vault: createVault(telegramWith(safe), memory()), ask: async () => ({ clientId: 'client', state: 'sign-in.1.9999999999.00' }), origin: ORIGIN,
+    send: (url, options) => { if (url.endsWith('/revoke')) revoked.push(options.body.get('token')); return signIn(url, options); },
+  });
+  await access.link();
+  assert.equal(await access.finish('code', 'sign-in.1.9999999999.00'), 'access-1');
+  assert.equal(await access.isPasted(), false);
+
+  await access.paste('cfat_key');
+  assert.deepEqual(revoked, ['refresh-1'], 'the earlier access is given back');
+  assert.deepEqual([...safe.data], [['pasted', 'cfat_key']], 'nothing else is left');
+  assert.equal(await access.isPasted(), true);
+  assert.equal(await access.renew(), 'cfat_key');
+
+  await access.forget();
+  assert.equal(safe.data.size, 0);
+  assert.equal(await access.renew(), null);
+  assert.equal(revoked.length, 1, 'Cloudflare can\'t end a pasted key for us, so we don\'t pretend');
+});
+
+test('a key is tried out before it is kept', async () => {
+  const world = fakeWorld();
+  const { forInstaller } = pageIn(world);
+  await createCloudflare(CLOUDFLARE_TOKEN, forInstaller).tryToken();
+  for (const wrong of ['cfat_wrong', 'cfat with spaces']) {
+    await assert.rejects(async () => createCloudflare(wrong, forInstaller).tryToken(), { code: 'cloudflare-token' });
+  }
+  // A key that may work with databases but not with programs would fail only in the middle of an install.
+  const half = (url, options) => (url.includes('/workers/') ? Response.json({ success: false, errors: [{ code: 10000, message: 'Authentication error' }] }, { status: 403 })
+    : world.send(url, options));
+  await assert.rejects(createCloudflare(CLOUDFLARE_TOKEN, half).tryToken(), { code: 'cloudflare-token' });
+
+  // The form is filled in with exactly the two permissions that the page tells people about.
+  const link = new URL(tokenLink('OpenSourceBots'));
+  assert.deepEqual(JSON.parse(link.searchParams.get('permissionGroupKeys')), [{ key: 'workers_scripts', type: 'edit' }, { key: 'd1', type: 'edit' }]);
+  assert.equal(link.searchParams.get('name'), 'OpenSourceBots');
 });
 
 test('a strange or refused way back from Cloudflare changes nothing', async () => {

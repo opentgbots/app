@@ -13,6 +13,7 @@ import { packBotShelf } from '../../botshelf/package.mjs';
 import { createSend } from '../../botshelf/page/send.js';
 import { readShared } from '../../command/files.mjs';
 import { CLOUDFLARE, TELEGRAM, USUAL_FILE, readTokenFile } from '../../command/tokens.mjs';
+import { createCloudflare } from '../../installer/cloudflare.js';
 import { createInstaller, placeFor } from '../../installer/installer.js';
 
 const { get, redact } = readTokenFile(USUAL_FILE);
@@ -98,12 +99,18 @@ await Promise.all([
         setup: [], websites: [], stores: [], schedules: {}, reads_all_messages: false },
       files: { 'tgcloud/handlers/message.js': 'export default () => {};' },
     };
+    // The page tries a pasted key out in the same way.
+    const tried = await createCloudflare(get(CLOUDFLARE), forInstaller).tryToken().then(() => true, () => false);
+    const wrong = await createCloudflare('cfat_invented', forInstaller).tryToken().then(() => 'accepted', (error) => error.code);
+    check('through the server: a good key is accepted, and a wrong one refused', tried && wrong === 'cloudflare-token', wrong);
     const mine = async () => (await installer.list()).find((one) => one.place === place);
     try {
       const { link } = await installer.install(bot, { botToken, place });
       check('through the server: install', Boolean(link));
       const [found, awake, { same }] = await Promise.all([mine(), installer.isAwake(place), installer.check(bot, { place })]);
-      check('through the server: it is on the shelf, runs, and has the published code', found?.version === '1.0.0' && awake && same);
+      check('through the server: it is on the shelf', found?.version === '1.0.0');
+      check('through the server: it runs', awake);
+      check('through the server: it has the published code', same);
       check('through the server: update', (await installer.update(bot, { place })).to === '1.0.0');
     } finally {
       const began = Date.now();
