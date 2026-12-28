@@ -10,13 +10,19 @@ export const START = 'start.js';
 const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 
 /**
- * @param {string} [helloWorld] the folder with the bot on the shelf. In this test version, it is packed in. Later, the
- *   page will read bots from GitHub
+ * The bots that people can pick, in the order in which the page shows them. Each is a folder beside this repo. In this test
+ * version, they are packed in. Later, the page will read bots from GitHub.
  */
-export function packBotShelf(helloWorld = here('../../hello-world')) {
+const BOTS = ['qr-code', 'hello-world'].map((name) => here(`../../${name}`));
+
+/** @param {string[]} [folders] the folders of the bots; only tests change it */
+export function packBotShelf(folders = BOTS) {
   const script = (text) => ({ type: 'text/javascript', text });
   /** Turn { name: text } into { address: script }. */
   const scripts = (files) => Object.fromEntries(Object.entries(files).map(([name, text]) => [`/${name}`, script(text)]));
+
+  const bots = folders.map(readBot);
+  const data = (value) => ({ type: 'application/json', text: JSON.stringify(value) });
 
   // The page uses the installer's own files, with the same folders. So the lines that import them work unchanged.
   const files = {
@@ -25,8 +31,10 @@ export function packBotShelf(helloWorld = here('../../hello-world')) {
     ...scripts(readFolder(here('../shared'), 'shared/')),
     '/page/index.html': { type: 'text/html', text: readFileSync(here('page/index.html'), 'utf8') },
     '/page/page.css': { type: 'text/css', text: readFileSync(here('page/page.css'), 'utf8') },
-    '/files/hello-world.json': { type: 'application/json', text: JSON.stringify(readBot(helloWorld)) },
-    '/files/shared.json': { type: 'application/json', text: JSON.stringify(readShared()) },
+    // The page loads the list at once, and the code of a bot only when somebody installs, updates or checks it.
+    '/files/bots.json': data(bots.map(({ description }) => description)),
+    ...Object.fromEntries(bots.map((bot) => [`/files/bots/${bot.description.id}.json`, data(bot)])),
+    '/files/shared.json': data(readShared()),
   };
 
   const modules = {

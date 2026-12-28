@@ -2,7 +2,7 @@
  * The page that opens inside Telegram: the "Bot Shelf" with the person's bots, and everything one can do with them.
  *
  * All the work happens here, on the person's phone: the page runs the same installer as the command for computers. This is
- * a test version, so there is only one bot to pick, Hello World.
+ * a test version with a plain list of bots to pick from.
  */
 
 import { createCloudflare, tokenLink } from '/installer/cloudflare.js';
@@ -21,9 +21,9 @@ const access = createAccess({ vault, ask, origin: window.location.origin });
 const letters = createLetters(ask);
 
 /** The parts of the page. Exactly one is visible. */
-const PARTS = ['loading', 'access', 'connect', 'waiting', 'home', 'add', 'making', 'bot', 'gone', 'stored'];
-/** From here, "Back" leads to the shelf, or to the first page if there is no access yet. While something is being installed, there is no way back. */
-const WITH_BACK = ['connect', 'add', 'bot', 'gone', 'stored'];
+const PARTS = ['loading', 'access', 'connect', 'waiting', 'home', 'pick', 'add', 'making', 'bot', 'gone', 'stored'];
+/** From here, "Back" leads one step back: usually to the shelf, or to the first page if there is no access yet. While something is being installed, there is no way back. */
+const WITH_BACK = ['connect', 'pick', 'add', 'bot', 'gone', 'stored'];
 
 /**
  * Opens BotFather at "delete a bot". Telegram documents this link: https://core.telegram.org/api/bots/managed-bots
@@ -43,7 +43,9 @@ const STEPS = {
   connected: 'Connect it to Telegram',
 };
 
-let bot; // the bot to pick from the shelf's catalogue: its description and its code
+let catalogue; // the descriptions of all bots that one can get, as in their bot.json
+let picked = null; // the description of the bot that the person is about to add
+let homeless = null; // the token of a new Telegram bot for which the person has to pick again what it should become, see `start`
 let shared; // the code that every bot gets from us
 let accessToken = null; // the access to Cloudflare. It lives only here, and is gone when the page closes
 let signIn = null; // the prepared link to Cloudflare's page
@@ -51,6 +53,23 @@ let bots = []; // the person's bots, as the installer lists them
 let chosen = null; // the bot whose page is open
 let visible = 'loading';
 const links = new Map(); // place -> the one-time link that makes the person the owner
+
+// --- The bots that one can get -----------------------------------------------------------------------------------
+
+/** Get a file of ours that is written as JSON. */
+const load = (path) => fetch(path).then((file) => file.json()).catch(() => {
+  throw new Error('Open-Source Bots could not be reached. Check your internet connection and try again.');
+});
+
+/** The published description of a bot, or undefined if we don't offer a bot with this id. */
+const published = (id) => catalogue.find((one) => one.id === id);
+
+const loaded = new Map(); // id -> the bot with its code, once it has been loaded
+/** Get a bot with its code. The code is loaded only when it is needed, so that the page starts quickly with many bots too. */
+async function withCode(id) {
+  if (!loaded.has(id)) loaded.set(id, await load(`/files/bots/${id}.json`));
+  return loaded.get(id);
+}
 
 // --- Showing things ----------------------------------------------------------------------------------------------
 
@@ -262,7 +281,7 @@ function placeOnShelf({ place, username, version, leaving }) {
 function showShelf() {
   const plus = document.createElement('button');
   plus.append(make('span', '+', 'plus'), make('strong', 'Add a bot'), make('small', bots.length ? 'There is room for more' : 'Your Bot Shelf is empty'));
-  plus.addEventListener('click', () => { say(''); part('trouble').hidden = true; show('add'); });
+  plus.addEventListener('click', () => { say(''); homeless = null; showAvailable(); });
   const last = document.createElement('div');
   last.append(plus);
   part('shelf').replaceChildren(...bots.map(placeOnShelf), last);
@@ -282,26 +301,68 @@ function openBot(place) {
   say('');
   chosen = bots.find((one) => one.place === place);
   const { username, version, id, leaving } = chosen;
-  const newer = version && id === bot.description.id && isOlder(version, bot.description.version);
+  // Undefined for a bot that came from somewhere else, for example one that a developer installed with the command.
+  const known = published(id);
+  const newer = version && known && isOlder(version, known.version);
   part('bot-robot').replaceChildren(robot(place));
   part('bot-name').textContent = version ? `@${username}` : 'Unfinished';
-  part('bot-line').textContent = version ? `${bot.description.name}, version ${version}${newer ? `. Version ${bot.description.version} is available` : ''}`
+  part('bot-line').textContent = version ? `${known?.name ?? id}, version ${version}${newer ? `. Version ${known.version} is available` : ''}${known ? '' : '. We don\'t offer this bot here, so we can\'t check or update it'}`
     : leaving ? 'Its removal was interrupted. Press "Remove" to finish it.'
       : 'Its installation was interrupted. Remove it, then add it again.';
-  for (const one of ['open', 'check', 'update']) part(one).hidden = !version;
+  part('open').hidden = !version;
+  for (const one of ['check', 'update']) part(one).hidden = !version || !known;
   show('bot');
 }
 
 function goBack() {
   say('');
   // "What we store" can also be opened before there is any access.
-  if (accessToken) showShelf();
+  if (visible === 'add') showAvailable();
+  else if (accessToken) showShelf();
   else show('access');
 }
 part('back').addEventListener('click', goBack);
 if (nativeBack) telegram.BackButton.onClick(goBack);
 
 // --- Adding a bot --------------------------------------------------------------------------------------------------------
+
+/** One bot in the list of all bots. */
+function availableBot({ id, name, description }) {
+  const button = document.createElement('button');
+  button.className = 'card';
+  const words = document.createElement('span');
+  words.append(make('strong', name), make('small', description));
+  button.append(robot(id), words);
+  button.addEventListener('click', () => pick(id));
+  return button;
+}
+
+/** Show all bots that one can get. */
+function showAvailable() {
+  part('pick-title').textContent = homeless ? 'Your new bot is ready to move in' : 'Add a bot';
+  part('pick-hint').textContent = homeless ? 'What should it become? Tap the bot that you wanted.' : 'Tap one to see more.';
+  part('available').replaceChildren(...catalogue.map(availableBot));
+  show('pick');
+}
+
+/** The person has tapped a bot in the list. */
+function pick(id) {
+  say('');
+  picked = published(id);
+  if (homeless) {
+    // There is a Telegram bot already, so there is nothing left to ask.
+    const token = homeless;
+    homeless = null;
+    busy(() => installWith(id, token, true)).catch((error) => say(error.message, 'bad'));
+    return;
+  }
+  part('add-robot').replaceChildren(robot(id));
+  part('add-name').textContent = picked.name;
+  part('add-about').textContent = picked.description;
+  part('add-stores').textContent = picked.stores.length ? `It stores: ${picked.stores.join(' ')}` : 'It stores nothing that you send it.';
+  part('trouble').hidden = true;
+  show('add');
+}
 
 /** Show the progress page. `now` is the step that is going on; everything before it is ready. */
 function showProgress(title, now) {
@@ -323,12 +384,13 @@ function showProgress(title, now) {
 
 let again = null; // what "Try again" does
 /**
- * Install the bot into a new Telegram bot, and open its page afterwards.
+ * Install a bot into a new Telegram bot, and open its page afterwards.
+ * @param {string} id which bot, for example "qr-code"
  * @param {string} botToken
  * @param {boolean} [fromLetter] the bot was created here. Its button in the chat stays until everything has worked
  */
-async function installWith(botToken, fromLetter = false) {
-  const place = placeFor(bot.description.id, botToken);
+async function installWith(id, botToken, fromLetter = false) {
+  const place = placeFor(id, botToken);
   const names = Object.keys(STEPS);
   part('making-robot').replaceChildren(robot(place));
   part('retry').hidden = true;
@@ -337,21 +399,22 @@ async function installWith(botToken, fromLetter = false) {
   showProgress(title, names[0]);
   show('making');
   try {
+    const bot = await withCode(id);
     const { username, link } = await guarded(() => inAccount((installer) => installer.install(bot, { botToken, place }),
       (step) => showProgress(title, names[names.indexOf(step) + 1])));
     if (link) links.set(place, link);
     if (fromLetter) letters.done('bot');
-    bots = [...bots.filter((one) => one.place !== place), { place, id: bot.description.id, version: bot.description.version, username }];
+    bots = [...bots.filter((one) => one.place !== place), { place, id, version: bot.description.version, username }];
     openBot(place);
     say('Your bot is ready. Open it and press "Start". You become its owner.', 'good');
   } catch (error) {
     // This token doesn't work, or its bot is busy elsewhere. Trying again wouldn't help, another bot does.
-    if (['bot-token', 'bot-in-use'].includes(error.code)) show('add');
+    if (['bot-token', 'bot-in-use'].includes(error.code)) pick(id);
     else if (visible === 'making') {
       part('retry').hidden = false; // it goes on where it stopped
       part('making').classList.add('stopped');
     }
-    again = () => installWith(botToken, fromLetter);
+    again = () => installWith(id, botToken, fromLetter);
     throw error;
   }
 }
@@ -372,8 +435,9 @@ onPress('create', async () => {
   // Bot names are unique in all of Telegram, so we suggest one with a random end. The person can change it. Telegram allows
   // 32 characters, and no dashes.
   const random = [...crypto.getRandomValues(new Uint8Array(3))].map((byte) => byte.toString(16).padStart(2, '0')).join('');
-  const username = `${bot.description.id.replaceAll('-', '_').slice(0, 18)}_${random}_bot`;
-  const { id } = await ask('new-bot', { name: bot.description.name, username });
+  const { id: kind, name } = picked;
+  const username = `${kind.replaceAll('-', '_').slice(0, 18)}_${random}_bot`;
+  const { id } = await ask('new-bot', { name, username });
   // Two things tell us how it went: Telegram's window says that it was closed, and the letter says that there is a bot.
   // Telegram's documentation isn't clear about what the window reports, so only the letter counts. After the window has
   // closed without success, we still look for a few seconds.
@@ -400,13 +464,13 @@ onPress('create', async () => {
     part('trouble').hidden = false;
     throw new Error('No bot was created. If you did create one, press "Continue" in the chat.');
   }
-  await installWith((await ask('bot-token', { note: letter.note })).token, true);
+  await installWith(kind, (await ask('bot-token', { note: letter.note })).token, true);
 });
 
 onPress('paste', async () => {
   const token = part('token').value.trim();
   part('token').value = '';
-  await installWith(token);
+  await installWith(picked.id, token);
 });
 
 // --- One bot --------------------------------------------------------------------------------------------------------------
@@ -420,13 +484,19 @@ onPress('open', async () => {
 });
 
 onPress('check', async () => {
-  const { same, version, differences } = await inAccount((installer) => installer.check(bot, { place: chosen.place }));
+  const bot = await withCode(chosen.id);
+  const { same, version, otherShared, differences } = await inAccount((installer) => installer.check(bot, { place: chosen.place }));
   if (same) say(`Version ${version} is exactly the published code.`, 'good');
-  else say(`Not the published code: ${differences.map(({ file, problem }) => `${file} (${problem})`).join(', ')}`, 'bad');
+  // We have only the newest edition here. An older bot differs from it, which is no reason to worry and easy to solve. But
+  // the bot's own code, in tgcloud/, must be the same whenever the version is.
+  else if (version !== bot.description.version || (otherShared && !differences.some(({ file }) => file.startsWith('tgcloud/')))) {
+    say('Your bot comes from an older edition, so we can\'t compare it. Press "Update", then check again.');
+  } else say(`Not the published code: ${differences.map(({ file, problem }) => `${file} (${problem})`).join(', ')}`, 'bad');
 });
 
 onPress('update', async () => {
   say('Updating. This can take a minute. Please keep this page open.');
+  const bot = await withCode(chosen.id);
   const { from, to } = await guarded(() => inAccount((installer) => installer.update(bot, { place: chosen.place })));
   chosen.version = to;
   openBot(chosen.place);
@@ -495,11 +565,6 @@ async function enter() {
   if (letter?.code) await useCode(letter);
 }
 
-/** Get a file of ours that is written as JSON. */
-const load = (path) => fetch(path).then((file) => file.json()).catch(() => {
-  throw new Error('Open-Source Bots could not be reached. Check your internet connection and try again.');
-});
-
 telegram.ready(); // tells Telegram to hide its loading picture
 telegram.expand();
 /** What the button "Continue" in the chat brought along: a code or a note. "Try again" needs it a second time. */
@@ -509,12 +574,7 @@ window.history.replaceState(null, '', '/');
 
 async function start() {
   // Both take a moment, so they happen at the same time.
-  [[bot, shared]] = await Promise.all([Promise.all(['/files/hello-world.json', '/files/shared.json'].map(load)), enter()]);
-  part('add-robot').replaceChildren(robot(bot.description.id));
-  part('add-name').textContent = bot.description.name;
-  part('add-about').textContent = bot.description.description;
-  part('add-stores').textContent = `It stores: ${bot.description.stores.join(' ')}`;
-
+  [[catalogue, shared]] = await Promise.all([Promise.all(['/files/bots.json', '/files/shared.json'].map(load)), enter()]);
   if (!accessToken) {
     await askForAccess();
     if (!await vault.isSafe()) say('This Telegram can\'t keep your access safely, so it forgets it when you close this page. Better use your phone.');
@@ -526,7 +586,15 @@ async function start() {
   if (note) {
     const { token } = await ask('bot-token', { note });
     await openShelf();
-    if (!bots.some(({ place, version }) => version && place === placeFor(bot.description.id, token))) await installWith(token, true);
+    // Telegram doesn't tell us for which of our bots it was created, and we don't store it. If an install has already begun,
+    // the place in the person's account tells us. Otherwise the person picks once more.
+    const begun = bots.find(({ place }) => catalogue.some(({ id }) => place === placeFor(id, token)));
+    if (begun?.version) return;
+    if (begun) await installWith(catalogue.find(({ id }) => begun.place === placeFor(id, token)).id, token, true);
+    else {
+      homeless = token;
+      showAvailable();
+    }
     return;
   }
   await openShelf();
@@ -538,9 +606,9 @@ function begin() {
   part('start-again').hidden = true;
   say('');
   busy(start).catch(async (error) => {
-    // Without "bot", the start stopped so early that nothing would work yet, so "Try again" is all we offer. Later, with an
+    // Without "catalogue", the start stopped so early that nothing would work yet, so "Try again" is all we offer. Later, with an
     // access, there is the shelf, unless an install is showing its own "Try again". Without an access, there is the first page.
-    if (visible === 'loading' && bot) await (accessToken ? openShelf() : askForAccess()).catch(() => {});
+    if (visible === 'loading' && catalogue) await (accessToken ? openShelf() : askForAccess()).catch(() => {});
     part('looking').hidden = true;
     part('start-again').hidden = false; // seen only if the first part is still the visible one
     say(error.message, 'bad');

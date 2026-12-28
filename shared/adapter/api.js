@@ -4,6 +4,8 @@
  * What it must do: https://core.telegram.org/bots/serverless#the-bot-api
  */
 
+import { toBody } from './files.js';
+
 /** Telegram refused a call. The bot can catch this error and look at its fields. */
 export class BotApiError extends Error {
   /**
@@ -23,7 +25,7 @@ export class BotApiError extends Error {
 /** Calls that would cut the connection between Telegram and the bot. Only the installer may do that. */
 const NOT_FOR_BOTS = new Set(['setwebhook', 'deletewebhook', 'getupdates', 'logout', 'close']);
 
-/** Telegram Serverless has these helpers for files; the adapter doesn't have them yet. */
+/** Telegram Serverless has these helpers for receiving files; the adapter doesn't have them yet. */
 const NOT_YET = new Set(['getFileContent', 'getFileStream']);
 
 /**
@@ -38,14 +40,16 @@ export function createApi(getToken, send) {
   async function call(method, parameters = {}) {
     // Telegram doesn't care about capital letters in names, so we must not either.
     if (NOT_FOR_BOTS.has(method.toLowerCase())) throw new Error(`A bot can't call ${method}: it would disconnect the bot`);
-    if (NOT_YET.has(method)) throw new Error(`Contract 1 doesn't have ${method} yet`);
+    if (NOT_YET.has(method)) throw new Error(`${method} doesn't work yet: bots can send files, but not receive them`);
 
+    // This happens before the `try`, so that a mistake in the parameters isn't reported as a missing connection.
+    const { body, headers } = toBody(parameters);
     let answer;
     try {
       const response = await send(`https://api.telegram.org/bot${getToken()}/${method}`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(parameters),
+        headers,
+        body,
       });
       answer = await response.json();
     } catch {

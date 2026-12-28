@@ -2,7 +2,7 @@
  * What a bot gets when it writes `import { api, kv } from 'sdk'` and runs on Cloudflare.
  *
  * On Telegram Serverless, Telegram provides `sdk` itself. This file has the same names, so a bot doesn't
- * notice the difference. The list must match SDK_NAMES in ../contract/bot-json.js; a test checks that.
+ * notice the difference. The list must match the newest one of SDK_NAMES in ../contract/bot-json.js; a test checks that.
  */
 
 // `env` holds the connections of this program: the bot token (BOT_TOKEN) and the database (DB).
@@ -13,6 +13,7 @@ import { createKv } from './kv.js';
 import { realFetch } from './network.js';
 
 export { BotApiError } from './api.js';
+export { InputFile } from './files.js';
 export { KvError } from './kv.js';
 
 export const api = createApi(() => env.BOT_TOKEN, realFetch);

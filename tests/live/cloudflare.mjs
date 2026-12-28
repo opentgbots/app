@@ -27,7 +27,7 @@ const LABEL = 'live-test 1.0.0';
  * script can read them. `attempt` also stores errors, as text.
  */
 const BOT = `
-import { api, kv, BotApiError, KvError } from 'sdk';
+import { api, kv, BotApiError, InputFile, KvError } from 'sdk';
 const attempt = async (work) => { try { return await work(); } catch (error) { return error.name + ' ' + (error.type ?? error.code ?? error.message); } };
 export default async function (message, ctx) {
   if (message.text === '/start') {
@@ -56,6 +56,7 @@ export default async function (message, ctx) {
       notANumber: await attempt(() => kv.incr('text')),
       isKvError: await kv.incr('text').catch((error) => error instanceof KvError),
       telegram: await attempt(() => api.getMe()),
+      file: await attempt(() => api.sendDocument({ chat_id: 1, document: new InputFile(new Uint8Array(9), 'a.bin') })),
       isBotApiError: await api.getMe().catch((error) => error instanceof BotApiError),
       website: await attempt(() => fetch('https://example.com')),
     });
@@ -149,8 +150,8 @@ try {
   check('kv, api and the closed internet behave as in the contract', await stored('result:work'), {
     large: '9007199254740995', list: [1, 'ü😀', { a: null }], many: 7, added: [true, false], swapped: [true, false],
     removed: [true, false], page: { keys: ['k7'], cursor: null }, notANumber: 'KvError NOT_A_NUMBER', isKvError: true,
-    telegram: 'BotApiError 401', isBotApiError: true,
-    website: 'Error This bot tried to contact a website. Contract 1 allows only calls to Telegram, through `api`.',
+    telegram: 'BotApiError 401', file: 'BotApiError 401', isBotApiError: true,
+    website: 'Error This bot tried to contact a website. Only calls to Telegram are allowed, through `api`.',
   });
   check('a mistake in the bot doesn\'t reach Telegram', await write(owner, 'fail'), 'owner');
 

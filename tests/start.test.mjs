@@ -6,9 +6,10 @@ import { beforeEach, mock, test } from 'node:test';
 import { fingerprint, newOwnerCode } from '../shared/access/access.js';
 import { ACCESS_TABLE, SAVE_CODE } from '../shared/access/d1-store.js';
 import { BotApiError, createApi } from '../shared/adapter/api.js';
+import { InputFile } from '../shared/adapter/files.js';
 import { UPDATES_TABLE, isFirstTime } from '../shared/adapter/once.js';
 import { REPLIES, createStart } from '../shared/adapter/start.js';
-import { SDK_NAMES } from '../shared/contract/bot-json.js';
+import { CONTRACT, SDK_NAMES } from '../shared/contract/bot-json.js';
 import { fakeD1 } from './helpers/fake-d1.mjs';
 
 const TOKEN = '1:invented';
@@ -41,6 +42,67 @@ test('api passes the parameters on and returns only the result', async () => {
   assert.deepEqual(sent, [{ url: `https://api.telegram.org/bot${TOKEN}/sendMessage`, method: 'sendMessage', parameters: { chat_id: 5, text: 'hi' } }]);
   await api().getMe();
   assert.deepEqual(sent[1].parameters, {});
+});
+
+/**
+ * Call `api` with a stand-in for Telegram that reads the request as a real server would: from the bytes that go over the line.
+ * Returns the parts of the form. A file becomes { name, type, bytes }.
+ */
+async function partsOf(work) {
+  let form;
+  await work(createApi(() => TOKEN, async (url, options) => {
+    const request = new Request(url, options);
+    assert.match(request.headers.get('Content-Type'), /^multipart\/form-data; boundary=/);
+    form = await request.formData();
+    return Response.json({ ok: true, result: {} });
+  }));
+  const parts = {};
+  for (const [name, value] of form) {
+    parts[name] = typeof value === 'string' ? value : { name: value.name, type: value.type, bytes: [...new Uint8Array(await value.arrayBuffer())] };
+  }
+  return parts;
+}
+
+test('a file travels as a form, and everything beside it keeps its meaning', async () => {
+  const everyByte = Uint8Array.from({ length: 256 }, (_, i) => i);
+  assert.deepEqual(await partsOf((telegram) => telegram.sendPhoto({
+    chat_id: 5,
+    photo: new InputFile(everyByte, 'übung "1".png', { type: 'image/png' }),
+    caption: 'ü😀 "quoted"\n{not json}',
+    has_spoiler: false,
+    reply_markup: { inline_keyboard: [[{ text: 'ü', callback_data: 'x' }]] },
+    message_thread_id: undefined,
+    parse_mode: null,
+  })), {
+    chat_id: '5',
+    photo: { name: 'übung "1".png', type: 'image/png', bytes: [...everyByte] },
+    caption: 'ü😀 "quoted"\n{not json}',
+    has_spoiler: 'false',
+    reply_markup: '{"inline_keyboard":[[{"text":"ü","callback_data":"x"}]]}',
+  });
+});
+
+test('files inside a list travel as parts of their own', async () => {
+  const [a, b] = [1, 2].map((byte) => new InputFile(Uint8Array.of(byte), `${byte}.pdf`));
+  const parts = await partsOf((telegram) => telegram.sendMediaGroup({
+    chat_id: 5, media: [{ type: 'document', media: a }, { type: 'document', media: b, thumbnail: a }],
+  }));
+  assert.deepEqual(JSON.parse(parts.media), [
+    { type: 'document', media: 'attach://file1' }, { type: 'document', media: 'attach://file2', thumbnail: 'attach://file3' },
+  ]);
+  assert.deepEqual([parts.file1.bytes, parts.file2.bytes, parts.file3.bytes], [[1], [2], [1]]);
+  assert.deepEqual([parts.file2.name, parts.file2.type], ['2.pdf', 'application/octet-stream']);
+});
+
+test('a part of a larger piece of memory is sent as only that part', async () => {
+  const part = Uint8Array.of(1, 2, 3, 4).subarray(1, 3);
+  const { document } = await partsOf((telegram) => telegram.sendDocument({ chat_id: 5, document: new InputFile(part, 'a.bin') }));
+  assert.deepEqual(document.bytes, [2, 3]);
+});
+
+test('InputFile refuses what isn\'t a file', () => {
+  for (const bytes of ['text', [1, 2], new ArrayBuffer(2), null, undefined]) assert.throws(() => new InputFile(bytes, 'a.bin'), /Uint8Array/);
+  for (const name of ['', undefined, 5]) assert.throws(() => new InputFile(new Uint8Array(1), name), /file name/);
 });
 
 test('a refusal by Telegram becomes a BotApiError with all details', async () => {
@@ -186,5 +248,5 @@ test('sdk has exactly the names that the contract promises', async () => {
       ? { url: 'data:text/javascript,export const env = {}', shortCircuit: true } : next(name, context)),
   });
   const sdk = await import('../shared/adapter/sdk.js');
-  assert.deepEqual(Object.keys(sdk).sort(), [...SDK_NAMES].sort());
+  assert.deepEqual(Object.keys(sdk).sort(), [...SDK_NAMES[CONTRACT]].sort());
 });

@@ -1,12 +1,14 @@
-# The OpenTgBots bot contract, version 1
+# The OpenTgBots bot contract, versions 1 and 2
 
 A bot that follows this contract can be installed by OpenTgBots without changing OpenTgBots. "The app" means the program
 that installs bots: BotShelf's page or the command. Bots are written
 for [Telegram Serverless](https://core.telegram.org/bots/serverless); our adapter makes the same code run on
 Cloudflare.
 
-Version 1 covers bots that **talk to their owner in a private chat and remember things**. The fields for later
-features are already here, so that every bot's label looks the same, but in version 1 they must stay empty.
+Version 1 covers bots that **talk to their owner in a private chat and remember things**. Version 2 adds **files**, and nothing
+else. Write `"contract": 2` if your bot sends or receives files. Otherwise write `1`: then it also works in older apps.
+
+The fields for later features are already here, so that every bot's label looks the same, but for now they must stay empty.
 
 To check a bot, run this in the `app` repo:
 
@@ -30,19 +32,19 @@ Other files are fine, but only `tgcloud/` is installed.
 Every field is required, so that nothing about a bot is left unsaid. Unknown fields are refused, because they are
 usually typing mistakes.
 
-| Field | Meaning | Rule in version 1 |
+| Field | Meaning | Rule in both versions |
 | --- | --- | --- |
-| `contract` | The version of this contract | `1` |
+| `contract` | The version of this contract | `1` or `2` |
 | `id` | A short name that never changes | 3 to 32 small letters, digits and `-`. It starts with a letter and doesn't end with `-` |
 | `name` | The name people see | Up to 64 characters |
 | `description` | What the bot does, in one sentence | Up to 200 characters |
 | `version` | The version of the bot | Three numbers, such as `1.0.0`. Raise it with every release |
 | `access` | Who can use it | `["owner"]`. Later: `"people"`, `"group"` |
 | `setup` | Questions the app asks at install | A list, see below. `[]` if there are none |
-| `websites` | Outside addresses the bot contacts | `[]`, because version 1 has no web requests |
+| `websites` | Outside addresses the bot contacts | `[]`, because there are no web requests yet |
 | `stores` | What the bot remembers, one plain sentence each | A list, each sentence up to 200 characters. `[]` if it remembers nothing |
-| `schedules` | What the bot does by itself, and when | `{}`, because version 1 has no schedules |
-| `reads_all_messages` | Whether it must see every message in a group | `false`, because version 1 has no groups |
+| `schedules` | What the bot does by itself, and when | `{}`, because there are no schedules yet |
+| `reads_all_messages` | Whether it must see every message in a group | `false`, because there are no groups yet |
 
 `stores` doesn't need to mention the owner's Telegram number. The access check stores that for every bot, and the app
 says so.
@@ -60,7 +62,7 @@ says so.
 | `type` | `text`, `number`, `yes_no` or `choice` |
 | `options` | Only for `choice`: at least two different texts, each up to 100 characters |
 | `default` | An answer of the right type, or `null` if the person must answer |
-| `secret` | `false`. Secret answers, such as passwords, are not possible in version 1 |
+| `secret` | `false`. Secret answers, such as passwords, are not possible yet |
 
 The installer saves each answer in the bot's key-value storage before the first message arrives. The bot reads it with
 `await kv.get('setup:currency')`. An answer is a text, a number, or `true`/`false` for `yes_no`.
@@ -72,7 +74,7 @@ never give an old `id` a new meaning or another `type`; use a new `id` instead.
 
 - Plain JavaScript modules, in files that end in `.js`. No npm packages and no build step.
 - Import your own files by relative path, with `.js` at the end, and nothing from outside `tgcloud/`.
-- Import everything else from `'sdk'`. Version 1 has these four names:
+- Import everything else from `'sdk'`. It has these names:
 
 | Name | What it does |
 | --- | --- |
@@ -80,14 +82,36 @@ never give an old `id` a new meaning or another `type`; use a new `id` instead.
 | `BotApiError` | The error `api` throws when Telegram refuses a call |
 | `kv` | Remembers values: `get`, `getMany`, `set`, `add`, `replace`, `delete`, `incr`, `decr`, `compareAndSwap`, `list`, `entries` |
 | `KvError` | The error `kv` throws |
+| `InputFile` | **Version 2.** A file that the bot sends: `new InputFile(bytes, 'code.png', { type: 'image/png' })` |
 
 They behave as Telegram describes, with these differences:
 
-- `api` can't upload or download files yet. Sending a file again by its `file_id` works.
+- In version 1, `api` can't upload or download files. Sending a file again by its `file_id` works.
 - `api` refuses `setWebhook`, `deleteWebhook`, `getUpdates`, `logOut` and `close`, because they would disconnect the bot.
 - `kv` always reads the latest value, so the option `consistent` changes nothing.
 
-Rules for the code itself:
+### Files (version 2)
+
+**Sending.** Put an `InputFile` wherever Telegram's documentation says "InputFile", also inside a list:
+
+```js
+await api.sendPhoto({ chat_id, photo: new InputFile(bytes, 'code.png', { type: 'image/png' }), caption: 'Here it is' });
+```
+
+- The first argument is the content, as a `Uint8Array`. The second is the file's name, as the person sees it. `type` may be
+  left out.
+- Telegram accepts up to 10 MB for a photo and 50 MB for any other file. Large files cost computing time, so stay far below that.
+- After sending, Telegram's answer contains a `file_id`. Sending the same file again with it needs no upload.
+- Only create an `InputFile` and pass it on. Telegram doesn't document how to read one.
+
+**Receiving.** `await api.getFileContent(file_id)` returns the whole file as a `Uint8Array`. Telegram's limit is 20 MB. We
+recommend staying below 5 MB, because of the computing time. The bot never sees the address of a file, because that address
+contains the bot token.
+
+> **Not ready yet.** Receiving is part of version 2, but our adapter can't do it yet. Until then, the call fails with an error that
+> says so, and the checker warns. `getFileStream`, which Telegram has as well, isn't part of version 2.
+
+### Rules for the code itself
 
 - Each file in `handlers/` exports one default function. It receives the message (or the button press) and a second
   argument, `ctx`. `ctx.update` is the whole update from Telegram.
@@ -112,4 +136,9 @@ Rules for the code itself:
 ## Versions
 
 `contract` goes up when a bot written for the new version wouldn't work in an older app. An older app then says that it
-needs an update. Bots written for version 1 keep working.
+needs an update. Bots written for version 1 keep working, and never have to change.
+
+| Version | What it added |
+| --- | --- |
+| 1 | Private chats with the owner, buttons, key-value storage |
+| 2 | Files: `InputFile` and `api.getFileContent` |

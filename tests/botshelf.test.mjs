@@ -412,12 +412,31 @@ test('without a safe place, the access stays in this one window', async () => {
 
 // --- The package ----------------------------------------------------------------------------------------------------------
 
-test('everything that the page imports is in the package', (t) => {
+/** Pack BotShelf with small bots from a temporary folder, because the real ones live in other repos. */
+function packWith(t, ...ids) {
   const folder = mkdtempSync(join(tmpdir(), 'otb-'));
   t.after(() => rmSync(folder, { recursive: true }));
-  mkdirSync(join(folder, 'tgcloud'));
-  writeFileSync(join(folder, 'bot.json'), '{}');
-  const { files } = packBotShelf(folder);
+  return packBotShelf(ids.map((id) => {
+    mkdirSync(join(folder, id, 'tgcloud', 'handlers'), { recursive: true });
+    writeFileSync(join(folder, id, 'bot.json'), JSON.stringify({ id, name: `The ${id}` }));
+    writeFileSync(join(folder, id, 'tgcloud', 'handlers', 'message.js'), `export default '${id}';`);
+    return join(folder, id);
+  }));
+}
+
+test('the page gets a list of all bots, and the code of each one separately', (t) => {
+  const { files } = packWith(t, 'one-bot', 'other-bot');
+  assert.deepEqual(JSON.parse(files['/files/bots.json'].text), [{ id: 'one-bot', name: 'The one-bot' }, { id: 'other-bot', name: 'The other-bot' }]);
+  for (const id of ['one-bot', 'other-bot']) {
+    const { description, files: code } = JSON.parse(files[`/files/bots/${id}.json`].text);
+    assert.equal(description.id, id);
+    assert.deepEqual(code, { 'tgcloud/handlers/message.js': `export default '${id}';` });
+  }
+  assert.ok(!files['/files/bots.json'].text.includes('export'), 'the list has no code in it');
+});
+
+test('everything that the page imports is in the package', (t) => {
+  const { files } = packWith(t, 'one-bot');
   const seen = new Set();
   /** Follow the import lines from file to file, as a browser does. */
   (function follow(address) {

@@ -93,8 +93,17 @@
       <button id="forget" class="link">Forget my Cloudflare access</button>
     </section>
 
+    <!-- All bots that one can get. Tapping one opens the next part. -->
+    <section id="pick" hidden>
+      <h1 id="pick-title">Add a bot</h1>
+      <p id="pick-hint" class="hint"></p>
+      <div id="available"></div>
+      <p class="hint">You can have the same bot more than once. A free Cloudflare account has room for up to 10 bots.
+        <a id="source" href="https://github.com/opentgbots">Source code</a></p>
+    </section>
+
     <section id="add" hidden>
-      <h1>Add a bot</h1>
+      <h1>Add this bot</h1>
       <!-- Visible after no bot was created. Telegram doesn't tell us why, and sometimes it doesn't tell the person either. -->
       <div id="trouble" class="card" hidden>
         <h2>Did Telegram's "Create" button do nothing?</h2>
@@ -122,8 +131,6 @@
           <button id="paste" class="quiet">Use this token</button>
         </details>
       </div>
-      <p class="hint">You can have the same bot more than once. A free Cloudflare account has room for up to 10 bots.
-        <a id="source" href="https://github.com/opentgbots/app">Source code</a></p>
     </section>
 
     <section id="making" class="middle" hidden>

@@ -431,3 +431,38 @@ which phones had read. For one of the eight patterns that the standard allows, e
 
 Not tested: real files from and to Telegram, and our new QR codes in front of a phone. The numbers for our shared code and for a
 job come from separate programs, so their sum is an estimate.
+
+## The first bot that sends files: QR code (28 December 2026)
+
+Contract version 2 adds files. Our shared code can now send them; receiving follows with the Pictures to PDF bot. The QR code bot
+is the first one that needs version 2, and the page offers it beside Hello World.
+
+| What | Result |
+| --- | --- |
+| Hello World, installed with the shared code from before version 2, then updated | Keeps its owner, and goes on counting where it was |
+| "Check code" before that update | Sees that only the shared code is older. The page now asks for an update instead of raising an alarm |
+| Does the real Telegram find a file in our request, alone and inside a list? | **Yes.** Without a file it says "there is no photo in the request", with one only that the test chat doesn't exist |
+| Codes for texts of 1 to 500 letters, read back by a separate reader in the tests | Every one is right, in all sizes and with all eight patterns |
+
+Computing time of the whole bot on the real Cloudflare, one fresh program for each length. The first number is the first message:
+
+| Link | Computing time in ms |
+| --- | --- |
+| 40 letters | 10. The other five reports got lost |
+| 300 letters | 28, 27, 15, 10, 12, 16 |
+| 500 letters | 18, 12, 8, 11, 5, 5 |
+
+- **The first messages take longer than the 10 ms of the free plan**, up to 28 ms. Cloudflare stopped none of them. As in experiment
+  11, we don't know when it would. If somebody reports missing answers, this is the first thing to look at.
+- **JavaScript's own tool for forms changes texts.** FormData turns each line break into two characters, as the web standard demands.
+  A bot that marks words as bold tells Telegram their position by counting characters, so its marks could slip. Our shared code
+  therefore writes the form itself.
+- **Telegram doesn't tell us for which of our bots a new Telegram bot was created.** Neither its message nor its update repeats the
+  number that we gave to the button. While the page stays open, it knows. If somebody closes it and comes back with "Continue" in
+  the chat, the page asks once more which bot they wanted. The other way would have been to store the choice.
+- Telegram Serverless doesn't say whether it has TextEncoder. The bot does without it, so that it can run there too.
+
+`npm run test:bots` repeats the tests with the real bots. Tried in a normal browser with a stand-in for Telegram: picking, installing,
+checking and updating both bots, and coming back with "Continue".
+
+**To be confirmed on a phone:** that another phone can scan a code which the installed bot has made.

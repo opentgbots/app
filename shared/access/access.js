@@ -46,7 +46,7 @@ export async function fingerprint(text) {
 }
 
 /**
- * Find the person and the chat of an update. Only the three kinds of updates in contract 1 are known; for
+ * Find the person and the chat of an update. Only the three kinds of updates in the contract are known; for
  * all others this returns nothing, so they are ignored. A button press belongs to the chat of its message.
  */
 function personAndChat(update) {

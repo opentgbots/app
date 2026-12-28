@@ -12,6 +12,7 @@
     "test:cloudflare": "node tests/live/cloudflare.mjs",
     "test:installer": "node tests/live/installer.mjs",
     "test:botshelf": "node tests/live/botshelf.mjs",
+    "test:bots": "node tests/live/bots.mjs",
     "botshelf": "node botshelf/deploy.mjs",
     "otb": "node command/otb.mjs",
     "check-bot": "node shared/contract/check.mjs"

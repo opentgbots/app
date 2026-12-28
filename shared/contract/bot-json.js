@@ -1,18 +1,31 @@
 /**
- * Checks a bot's description file, bot.json, against contract version 1 (see CONTRACT.md).
+ * Checks a bot's description file, bot.json, against the contract (see CONTRACT.md).
+ *
+ * There are two versions. A bot says in the field "contract" which one it was written for, and both are accepted. The rules for
+ * bot.json are the same in both; version 2 only adds files to what a bot can do.
  *
  * This file uses nothing but plain JavaScript, so it runs in Node, on a phone and on Cloudflare. The app
  * uses it before installing a bot; the checker (check.mjs) uses it to help bot authors.
  */
 
 /** The newest contract version this code understands. */
-export const CONTRACT = 1;
+export const CONTRACT = 2;
 
-/** The kinds of Telegram events a bot may handle in this version. Each is a file in tgcloud/handlers/. */
+/** The kinds of Telegram events a bot may handle, in both versions. Each is a file in tgcloud/handlers/. */
 export const UPDATE_TYPES = ['message', 'edited_message', 'callback_query'];
 
-/** The names a bot may import from 'sdk' in this version. */
-export const SDK_NAMES = ['api', 'BotApiError', 'kv', 'KvError'];
+/**
+ * The names a bot may import from 'sdk', for each version of the contract. A later version only ever adds names, so the same
+ * shared code serves the bots of all versions.
+ * @type {Record<number, string[]>}
+ */
+export const SDK_NAMES = {
+  1: ['api', 'BotApiError', 'kv', 'KvError'],
+  2: ['api', 'BotApiError', 'kv', 'KvError', 'InputFile'],
+};
+
+/** Do we know this version? `Object.hasOwn` alone would also accept the text "1", so we ask for a number first. */
+export const isKnownContract = (version) => Number.isInteger(version) && Object.hasOwn(SDK_NAMES, version);
 
 /** True for a text that has something in it and is no longer than `max` characters. */
 const isText = (value, max) => typeof value === 'string' && value.trim() !== '' && value.length <= max;
@@ -60,7 +73,7 @@ function checkQuestion(question, number) {
   // Object.hasOwn looks only at our own four types; plain `in` would also accept words like "toString".
   const knownType = typeof question.type === 'string' && Object.hasOwn(ANSWER_FITS, question.type);
   need('type', knownType, `must be one of: ${Object.keys(ANSWER_FITS).join(', ')}`);
-  need('secret', question.secret === false, 'must be false: contract 1 has no secret answers yet');
+  need('secret', question.secret === false, `must be false: contract ${CONTRACT} has no secret answers yet`);
 
   if (question.type === 'choice') {
     const { options } = question;
@@ -97,7 +110,7 @@ export function checkDescription(bot) {
     if (field in bot && !correct) problems.push(`bot.json: "${field}" ${rule}`);
   };
 
-  need('contract', bot.contract === CONTRACT, `must be the number ${CONTRACT}`);
+  need('contract', isKnownContract(bot.contract), `must be one of these numbers: ${Object.keys(SDK_NAMES).join(', ')}`);
   // The id becomes part of a web address, where only these characters are allowed.
   need('id', fits(bot.id, /^[a-z][a-z0-9-]{1,30}[a-z0-9]$/),
     'must have 3 to 32 small letters, digits and -, start with a letter and not end with -');
@@ -107,14 +120,14 @@ export function checkDescription(bot) {
   // 1.0.0 is fine; 01.0.0 and 1.0 are not. This keeps "which version is newer?" easy to answer.
   need('version', fits(bot.version, /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/), 'must look like "1.0.0"');
   need('access', Array.isArray(bot.access) && bot.access.length === 1 && bot.access[0] === 'owner',
-    'must be ["owner"]: contract 1 has no other kind of access yet');
+    `must be ["owner"]: contract ${CONTRACT} has no other kind of access yet`);
   need('websites', Array.isArray(bot.websites) && bot.websites.length === 0,
-    'must be []: contract 1 has no web requests yet');
+    `must be []: contract ${CONTRACT} has no web requests yet`);
   need('stores', Array.isArray(bot.stores) && bot.stores.every((line) => isText(line, 200)),
     'must be a list of plain sentences, each up to 200 characters');
   need('schedules', isObject(bot.schedules) && Object.keys(bot.schedules).length === 0,
-    'must be {}: contract 1 has no schedules yet');
-  need('reads_all_messages', bot.reads_all_messages === false, 'must be false: contract 1 has no groups yet');
+    `must be {}: contract ${CONTRACT} has no schedules yet`);
+  need('reads_all_messages', bot.reads_all_messages === false, `must be false: contract ${CONTRACT} has no groups yet`);
 
   need('setup', Array.isArray(bot.setup), 'must be a list, or [] if there are no questions');
   if (Array.isArray(bot.setup)) {

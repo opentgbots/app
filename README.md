@@ -36,6 +36,7 @@ byte. Removing a bot deletes its program and its data from your account.
 | `docs/` | [How to install a bot](docs/INSTALL.md) and [what we found out](docs/FINDINGS.md) |
 
 [Hello World](https://github.com/opentgbots/hello-world) is the reference bot and the template for new ones.
+[QR Code](https://github.com/opentgbots/qr-code) turns a link into a QR code, and is the first bot that sends files.
 
 ## Tests
 
@@ -44,6 +45,7 @@ You need Node.js 22.15 or newer, and nothing else.
     npm test                   # on this computer
     npm run test:cloudflare    # the shared code, in a Cloudflare test account
     npm run test:installer     # the installer, in a Cloudflare test account
+    npm run test:bots          # the bots themselves, there too. Their repos must be next to this one
 
 GitHub runs the first of them after every change.
 

@@ -81,6 +81,11 @@ body:not([aria-busy="false"]) #busy { opacity: 1; }
 .head { display: flex; gap: .9rem; align-items: center; }
 .head .robot { width: 4.5rem; }
 .head p { margin: 0; }
+/* A bot in the list of all bots: a card that is one large button. */
+button.card { display: flex; gap: .9rem; align-items: center; color: var(--text); font-weight: 400; text-align: left; }
+button.card .robot { flex: none; width: 3.6rem; }
+button.card strong, button.card small { display: block; }
+button.card small { color: var(--hint); font-size: .87rem; }
 input { box-sizing: border-box; width: 100%; padding: .75rem; border: 1px solid color-mix(in srgb, var(--text) 25%, transparent); border-radius: .7rem; background: var(--back); color: inherit; font: inherit; }
 .card ol, .card ul { margin: .5rem 0; padding-left: 1.4rem; }
 .card li { margin: .4rem 0; overflow-wrap: anywhere; }

@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createKv } from '../shared/adapter/kv.js';
-import { SDK_NAMES, UPDATE_TYPES, checkDescription } from '../shared/contract/bot-json.js';
+import { CONTRACT, SDK_NAMES, UPDATE_TYPES, checkDescription } from '../shared/contract/bot-json.js';
 import { checkBot } from '../shared/contract/check.mjs';
 
 /** A correct description. Each test changes one thing in a copy of it. */
@@ -42,7 +42,7 @@ test('every field is required, and unknown fields are refused', () => {
 
 test('wrong values are refused', () => {
   const wrong = {
-    contract: [0, '1', 1.5, null], id: ['ab', 'Test', '1bot', 'bot-', 'a'.repeat(33), 'a_b', 7, null],
+    contract: [0, '1', '2', 1.5, null], id: ['ab', 'Test', '1bot', 'bot-', 'a'.repeat(33), 'a_b', 7, null],
     name: ['', ' ', 'x'.repeat(65), 5], description: ['', 'two\nlines', 'x'.repeat(201), null],
     version: ['1.0', '01.0.0', 'v1.0.0', '1.0.0-beta', 1], access: [[], ['people'], ['owner', 'group'], 'owner'],
     websites: [['example.com'], {}, null], stores: ['text', [''], [5]], schedules: [[], { daily: {} }, null],
@@ -55,7 +55,12 @@ test('wrong values are refused', () => {
 });
 
 test('a bot for a newer contract gets only the advice to update', () => {
-  oneProblem(checkDescription({ contract: 2, something: 'new' }), /needs contract 2.*Update OpenTgBots/);
+  oneProblem(checkDescription({ contract: 3, something: 'new' }), /needs contract 3.*Update OpenTgBots/);
+});
+
+test('bots for both versions of the contract are accepted', () => {
+  assert.equal(CONTRACT, 2);
+  for (const contract of [1, 2]) assert.deepEqual(checkDescription({ ...good, contract }), []);
 });
 
 test('wrong setup questions are refused', () => {
@@ -109,7 +114,21 @@ test('a correct bot is accepted without warnings', async () => {
     'tgcloud/lib/deep/a.js': `import { b } from '../b.js'; export const a = 1; export const c = () => b;`,
     'tgcloud/lib/b.js': `import { a } from './deep/a.js'; export const b = () => a;`,
   });
-  assert.deepEqual(result, { errors: [], warnings: [] });
+  assert.deepEqual(result, { errors: [], warnings: [], contract: 1 });
+});
+
+test('sending files needs contract 2', async () => {
+  const code = handler(`import { api, InputFile } from 'sdk';
+    export default (message) => api.sendPhoto({ chat_id: message.chat.id, photo: new InputFile(new Uint8Array(1), 'a.png') });`);
+  const two = { 'bot.json': JSON.stringify({ ...good, contract: 2 }) };
+  assert.deepEqual(await checkFiles({ ...code, ...two }), { errors: [], warnings: [], contract: 2 });
+  oneProblem((await checkFiles(code)).errors, /message.js: "InputFile" from 'sdk' needs contract 2. Write "contract": 2 in bot.json/);
+  // A bot that names no version is judged by the newest one, so that only the real mistake is reported.
+  oneProblem((await checkFiles({ ...code, 'bot.json': JSON.stringify({ ...good, contract: 'two' }) })).errors, /"contract" must be one of/);
+  // Our adapter can't receive files yet. The author should hear of that before a person does.
+  const receiving = await checkFiles({ ...two, ...handler(`import { api } from 'sdk'; export default () => api.getFileContent('x');`) });
+  assert.deepEqual(receiving.errors, []);
+  oneProblem(receiving.warnings, /receiving files/);
 });
 
 test('missing files are reported', async () => {
@@ -144,7 +163,7 @@ test('imports that would fail after the install are reported, with their place',
     [`import { x } from '../../bot.js';`, /leads outside tgcloud/],
     [`import { x } from '../lib/a';`, /must end in .js/],
     [`import { x } from '../lib/a.js';`, /no file tgcloud\/lib\/a.js/],
-    [`import { fetch } from 'sdk';`, /message.js: "fetch" from 'sdk' isn't in contract 1 yet/],
+    [`import { fetch } from 'sdk';`, /message.js: "fetch" from 'sdk' isn't in contract 2 yet/],
     [`import { apy } from 'sdk';`, /'sdk' has no "apy"/],
   ];
   for (const [line, pattern] of wrong) {
@@ -204,7 +223,7 @@ test('CONTRACT.md says the same as the code', () => {
   const text = readFileSync(new URL('../shared/contract/CONTRACT.md', import.meta.url), 'utf8');
   /** The table row that starts with this name, or undefined. */
   const row = (name) => text.split('\n').find((line) => line.startsWith(`| \`${name}\``));
-  for (const name of [...Object.keys(good), ...Object.keys(question), ...SDK_NAMES]) assert.ok(row(name), `no table row for ${name}`);
+  for (const name of [...Object.keys(good), ...Object.keys(question), ...SDK_NAMES[CONTRACT]]) assert.ok(row(name), `no table row for ${name}`);
   for (const type of UPDATE_TYPES) assert.ok(text.includes(`tgcloud/handlers/${type}.js`), type);
   // The list of kv functions in the document is exactly the list of functions that exist.
   const documented = [...row('kv').matchAll(/`(\w+)`/g)].map((match) => match[1]).slice(1);

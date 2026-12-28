@@ -15,5 +15,5 @@
 export const realFetch = globalThis.fetch.bind(globalThis);
 
 globalThis.fetch = async () => {
-  throw new Error('This bot tried to contact a website. Contract 1 allows only calls to Telegram, through `api`.');
+  throw new Error('This bot tried to contact a website. Only calls to Telegram are allowed, through `api`.');
 };

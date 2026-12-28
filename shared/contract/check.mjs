@@ -12,18 +12,20 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, posix, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
-import { CONTRACT, SDK_NAMES, UPDATE_TYPES, checkDescription } from './bot-json.js';
+import { CONTRACT, SDK_NAMES, UPDATE_TYPES, checkDescription, isKnownContract } from './bot-json.js';
 
-/** Things Telegram's `sdk` has and this contract doesn't have yet. They deserve a clearer message. */
-const LATER_NAMES = ['db', 'fetch', 'cache', 'tasks', 'InputFile', 'FormData', 'EndpointError', 'TaskError', 'CacheError'];
+/** Things Telegram's `sdk` has and the contract doesn't have yet. They deserve a clearer message. */
+const LATER_NAMES = ['db', 'fetch', 'cache', 'tasks', 'FormData', 'EndpointError', 'TaskError', 'CacheError'];
 
 /**
  * Words that point to something a bot shouldn't use. This is a simple text search, so it can be wrong in
  * both directions. That is why it gives warnings and not errors.
  */
 const SUSPICIOUS = [
-  [/\bfetch\s*\(/, 'fetch: contract 1 has no web requests'],
-  [/\b(XMLHttpRequest|WebSocket|EventSource)\b/, 'a web connection: contract 1 has no web requests'],
+  [/\bfetch\s*\(/, `fetch: contract ${CONTRACT} has no web requests`],
+  [/\b(XMLHttpRequest|WebSocket|EventSource)\b/, `a web connection: contract ${CONTRACT} has no web requests`],
+  // Part of contract 2, but our adapter doesn't have it yet. Remove this line once it does.
+  [/\bgetFile(Content|Stream)\b/, 'receiving files: the shared code can\'t do that yet'],
   [/\bset(Timeout|Interval)\s*\(/, 'a timer: Telegram Serverless has none'],
   [/\b(process|Buffer|crypto|caches)\s*\./, 'something that Telegram Serverless doesn\'t promise to have'],
   [/\brequire\s*\(/, 'require: use import instead'],
@@ -44,7 +46,7 @@ function listFiles(folder) {
     .sort((a, b) => (a.path < b.path ? -1 : 1));
 }
 
-/** Is this path, relative to tgcloud/, a place where contract 1 allows code? Returns the problem, or null. */
+/** Is this path, relative to tgcloud/, a place where the contract allows code? Returns the problem, or null. */
 function checkPlace(path) {
   const parts = path.split('/');
   if (!path.endsWith('.js')) return 'only .js files belong here';
@@ -66,9 +68,10 @@ function checkPlace(path) {
  * search for import lines, because JavaScript itself doesn't get confused by comments or texts.
  *
  * @param {Record<string, string>} files path relative to tgcloud/ -> code
+ * @param {number} contract the version that the bot was written for. It decides what 'sdk' has
  * @returns {Promise<string[]>} the problems in words
  */
-async function checkCode(files) {
+async function checkCode(files, contract) {
   // A Set keeps every message only once, although several files may lead to the same problem.
   const problems = new Set();
   const wrongNames = []; // imports of something that the other file doesn't export; see below
@@ -99,7 +102,7 @@ async function checkCode(files) {
     const find = (name, from) => {
       if (name === 'sdk') {
         // A stand-in that has the right names and no content. That is enough to check the import lines.
-        return new vm.SyntheticModule(SDK_NAMES, () => {}, { identifier: 'sdk' });
+        return new vm.SyntheticModule(SDK_NAMES[contract], () => {}, { identifier: 'sdk' });
       }
       const where = `${from.identifier}: import from '${name}'`;
       if (!/^\.\.?\//.test(name)) {
@@ -122,7 +125,7 @@ async function checkCode(files) {
       }
     } catch (error) {
       // If something wasn't found, that is already written down, and this error is only a consequence of it.
-      if (allFound) wrongNames.push({ start, reached: Object.keys(modules), message: explain(error) });
+      if (allFound) wrongNames.push({ start, reached: Object.keys(modules), message: explain(error, contract) });
     }
   }
 
@@ -153,12 +156,16 @@ function lineOfSyntaxError(code) {
 }
 
 /** Turn an error from JavaScript into one plain sentence. */
-function explain(error) {
+function explain(error, contract) {
   const missing = error.message.match(/module 'sdk' does not provide an export named '(\w+)'/)?.[1];
   if (!missing) return error.message;
+  // The bot names an older version than the one that has this. Raising the number is all it takes.
+  if (SDK_NAMES[CONTRACT].includes(missing)) {
+    return `"${missing}" from 'sdk' needs contract ${CONTRACT}. Write "contract": ${CONTRACT} in bot.json`;
+  }
   return LATER_NAMES.includes(missing)
     ? `"${missing}" from 'sdk' isn't in contract ${CONTRACT} yet`
-    : `'sdk' has no "${missing}". Contract ${CONTRACT} has: ${SDK_NAMES.join(', ')}`;
+    : `'sdk' has no "${missing}". Contract ${contract} has: ${SDK_NAMES[contract].join(', ')}`;
 }
 
 /** Remove comments, roughly, so that a comment about `fetch` doesn't cause a warning. */
@@ -168,11 +175,14 @@ const withoutComments = (code) => code.replace(/\/\*[\s\S]*?\*\//g, ' ').replace
  * Check a bot folder.
  *
  * @param {string} folder
- * @returns {Promise<{ errors: string[], warnings: string[] }>} errors must be fixed; warnings must be looked at
+ * @returns {Promise<{ errors: string[], warnings: string[], contract: number }>} errors must be fixed; warnings must be
+ *   looked at. `contract` is the version that the bot was checked against
  */
 export async function checkBot(folder) {
   const errors = [];
   const warnings = [];
+  // If bot.json doesn't name a version that we know, the code is judged by the newest one.
+  let contract = CONTRACT;
 
   // --- The files every repo needs ------------------------------------------------
   for (const name of ['README.md', 'LICENSE']) {
@@ -186,7 +196,9 @@ export async function checkBot(folder) {
   if (!existsSync(join(folder, 'bot.json'))) errors.push('bot.json: this file is missing');
   else {
     try {
-      errors.push(...checkDescription(JSON.parse(readFileSync(join(folder, 'bot.json'), 'utf8'))));
+      const description = JSON.parse(readFileSync(join(folder, 'bot.json'), 'utf8'));
+      errors.push(...checkDescription(description));
+      if (isKnownContract(description?.contract)) contract = description.contract;
     } catch (error) {
       errors.push(`bot.json: this isn't valid JSON (${error.message})`);
     }
@@ -202,13 +214,13 @@ export async function checkBot(folder) {
   }
   // The owner link arrives as a message, so a bot that can't receive messages could never greet its owner.
   if (!code['handlers/message.js']) errors.push('tgcloud/handlers/message.js: this file is missing or empty');
-  errors.push(...await checkCode(code));
+  errors.push(...await checkCode(code, contract));
   for (const [path, text] of Object.entries(code)) {
     for (const [pattern, what] of SUSPICIOUS) {
       if (pattern.test(withoutComments(text))) warnings.push(`tgcloud/${path}: seems to use ${what}`);
     }
   }
-  return { errors, warnings };
+  return { errors, warnings, contract };
 }
 
 /** The command: check the folder given on the command line and print the result. */
@@ -219,12 +231,12 @@ async function main() {
     process.exitCode = 2;
     return;
   }
-  const { errors, warnings } = await checkBot(resolve(folder));
+  const { errors, warnings, contract } = await checkBot(resolve(folder));
   for (const error of errors) console.log(`ERROR    ${error}`);
   for (const warning of warnings) console.log(`WARNING  ${warning}`);
   console.log(errors.length
-    ? `\nThis bot doesn't follow contract ${CONTRACT} yet: ${errors.length} to fix.`
-    : `\nThis bot follows contract ${CONTRACT}.${warnings.length ? ' Please look at the warnings.' : ''}`);
+    ? `\nThis bot doesn't follow contract ${contract} yet: ${errors.length} to fix.`
+    : `\nThis bot follows contract ${contract}.${warnings.length ? ' Please look at the warnings.' : ''}`);
   process.exitCode = errors.length ? 1 : 0;
 }
 
