@@ -5,7 +5,7 @@
  * Every step can be repeated. If the phone loses its connection halfway, the person simply starts the same thing
  * again, and it goes on with whatever is already there.
  *
- * The phone app and the developer command both use this file. So it has nothing that only Node has, it prints
+ * BotShelf's page and the developer command both use this file. So it has nothing that only Node has, it prints
  * nothing, and it gets everything it needs from outside.
  */
 
@@ -23,6 +23,11 @@ import { createTelegram } from './telegram.js';
 const LINK_SECONDS = 60 * 60;
 /** How long we wait for a public address. The first one of a new account took 70 seconds in our test. */
 const ADDRESS_MS = 180_000;
+/**
+ * How many good answers in a row a new address must give. A new address works in some of Cloudflare's data centres
+ * earlier than in others, so for about 30 seconds good and bad answers can alternate.
+ */
+const NEW_ADDRESS_ANSWERS = 5;
 /** How long we wait for the cleanup program. Its address already works, so this is short. */
 const CLEANUP_MS = 60_000;
 
@@ -108,18 +113,22 @@ export function createInstaller({
    * @param {object} options what to send
    * @param {(status: number, body: string) => boolean} isReady
    * @param {number} limitMs give up after this long
+   * @param {number} [inARow] so many expected answers must come directly after each other
    * @returns {Promise<{ ready: boolean, body: string }>}
    */
-  async function askUntil(url, options, isReady, limitMs) {
+  async function askUntil(url, options, isReady, limitMs, inARow = 1) {
     let body = '';
+    let good = 0;
     for (let waited = 0; waited < limitMs; waited += 1000) {
       try {
         // Cloudflare blocks some programs that don't say who they are, so we send a name.
         const response = await send(url, { ...options, headers: { ...options.headers, 'User-Agent': 'OpenTgBots/1.0' } });
         body = await response.text();
-        if (isReady(response.status, body)) return { ready: true, body };
+        good = isReady(response.status, body) ? good + 1 : 0;
+        if (good === inARow) return { ready: true, body };
       } catch {
         // The address may not exist yet, or its certificate isn't ready. Both are normal at first.
+        good = 0;
       }
       await pause(1000);
     }
@@ -290,7 +299,7 @@ export function createInstaller({
       method: 'POST',
       headers: { 'X-Telegram-Bot-Api-Secret-Token': webhookSecret },
       body: JSON.stringify({ update_id: 0 }),
-    }, (status, body) => status === 200 && body === 'ignored', ADDRESS_MS);
+    }, (status, body) => status === 200 && body === 'ignored', ADDRESS_MS, NEW_ADDRESS_ANSWERS);
     if (!ready) {
       throw new InstallerError('not-ready', 'The bot\'s address doesn\'t work yet. Wait a few minutes, then install again.');
     }

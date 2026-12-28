@@ -1,0 +1,269 @@
+/** Tests for BotShelf: the server, and the page's way to reach the world through it. */
+
+import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { packBotShelf } from '../botshelf/package.mjs';
+import { createAccess } from '../botshelf/page/access.js';
+import { createSend } from '../botshelf/page/send.js';
+import { createVault } from '../botshelf/page/vault.js';
+import { readInitData, readNote, writeNote } from '../botshelf/proof.js';
+import { createServer } from '../botshelf/server.js';
+import { readShared } from '../command/files.mjs';
+import { createInstaller } from '../installer/installer.js';
+import { ACCOUNT, BOT_TOKEN, CLOUDFLARE_TOKEN, fakeWorld } from './helpers/fake-world.mjs';
+
+const ORIGIN = 'https://otb-botshelf.example.workers.dev';
+const OUR_TOKEN = '99:botshelf-token-for-tests';
+const env = { BOT_TOKEN: OUR_TOKEN, WEBHOOK_SECRET: 'webhook-secret', BOT_USERNAME: 'shelf_bot', OAUTH_CLIENT_ID: 'client' };
+const now = () => Math.floor(Date.now() / 1000);
+
+/** Write Telegram's proof, as described in its documentation, but with Node's own cryptography. */
+function initDataFor(id, { date = now(), token = OUR_TOKEN } = {}) {
+  const fields = { auth_date: String(date), query_id: 'AAA', user: JSON.stringify({ id, first_name: 'Ann & Bob' }) };
+  const text = Object.keys(fields).sort().map((name) => `${name}=${fields[name]}`).join('\n');
+  const key = createHmac('sha256', 'WebAppData').update(token).digest();
+  return new URLSearchParams({ ...fields, hash: createHmac('sha256', key).update(text).digest('hex') }).toString();
+}
+
+/** A server whose web requests are written down. `answer` decides what the outside world says. */
+function serverWith(answer = () => Response.json({ ok: true, result: {} })) {
+  const calls = [];
+  const server = createServer({ '/page/index.html': { type: 'text/html', text: 'the page' } }, async (url, options = {}) => {
+    calls.push({ url, ...options, sent: options.body && JSON.parse(options.body) });
+    return answer(url, options);
+  });
+  const visit = (path, options) => server.fetch(new Request(ORIGIN + path, options), env);
+  /** Ask as the page does. */
+  const ask = (path, question, initData = initDataFor(1)) => visit(path, {
+    method: 'POST', headers: { 'X-Telegram-Init-Data': initData }, body: JSON.stringify(question),
+  });
+  /** Play Telegram. */
+  const tell = (update, secret = env.WEBHOOK_SECRET) => visit('/telegram', {
+    method: 'POST', headers: { 'X-Telegram-Bot-Api-Secret-Token': secret }, body: JSON.stringify(update),
+  });
+  return { calls, visit, ask, tell };
+}
+/** The address behind the button of a message that the server sent. */
+const buttonOf = (call) => new URL(call.sent.reply_markup.inline_keyboard[0][0].web_app.url);
+
+// --- Who is it? ------------------------------------------------------------------------------------------------
+
+test('Telegram\'s proof is accepted only if it is genuine and fresh', async () => {
+  assert.equal((await readInitData(initDataFor(7), OUR_TOKEN)).id, 7);
+  assert.equal(await readInitData(initDataFor(7).replace('%22id%22%3A7', '%22id%22%3A8'), OUR_TOKEN), null, 'another person');
+  assert.equal(await readInitData(initDataFor(7, { token: '98:other' }), OUR_TOKEN), null, 'another bot');
+  assert.equal(await readInitData(initDataFor(7, { date: now() - 90_000 }), OUR_TOKEN), null, 'yesterday');
+  for (const nothing of [null, '', 'hash=', 'user=%7B%22id%22%3A7%7D']) assert.equal(await readInitData(nothing, OUR_TOKEN), null);
+});
+
+test('a note is accepted only unchanged, in time, and for its own purpose', async () => {
+  const note = await writeNote('bot', [5, 7], 60, OUR_TOKEN);
+  assert.match(note, /^[\w.-]+$/);
+  assert.deepEqual(await readNote('bot', note, OUR_TOKEN), [5, 7]);
+  assert.equal(await readNote('bot', note.replace('.7.', '.8.'), OUR_TOKEN), null, 'changed');
+  assert.equal(await readNote('sign-in', note, OUR_TOKEN), null, 'another kind');
+  assert.equal(await readNote('bot', await writeNote('bot', [5, 7], -1, OUR_TOKEN), OUR_TOKEN), null, 'expired');
+  for (const nothing of [null, undefined, '', '.', 'bot']) assert.equal(await readNote('bot', nothing, OUR_TOKEN), null);
+});
+
+test('nothing under /api/ works without Telegram\'s proof', async () => {
+  const { calls, ask } = serverWith();
+  for (const path of ['/api/new-bot', '/api/bot-token', '/api/sign-in', '/api/cloudflare/accounts', '/api/bot?at=https://otb-a.b.workers.dev']) {
+    assert.equal((await ask(path, {}, 'user=%7B%22id%22%3A1%7D&hash=00')).status, 400, path);
+  }
+  assert.deepEqual(calls, []);
+});
+
+// --- Creating a bot ----------------------------------------------------------------------------------------------
+
+test('whoever creates a bot gets its token, and nobody else does', async () => {
+  const { calls, ask, tell } = serverWith((url) => Response.json({ ok: true, result: url.endsWith('getManagedBotToken') ? '5:new' : { id: 'x' } }));
+
+  await ask('/api/new-bot', { name: 'Hello', username: 'hello_bot' });
+  assert.equal(calls[0].sent.user_id, 1);
+  assert.equal(calls[0].sent.button.request_managed_bot.suggested_username, 'hello_bot');
+
+  const created = { message: { from: { id: 1 }, chat: { id: 1, type: 'private' }, managed_bot_created: { bot: { id: 5, username: 'hello_bot' } } } };
+  await tell(created);
+  assert.equal(calls[1].sent.chat_id, 1);
+  const note = buttonOf(calls[1]).searchParams.get('note');
+
+  assert.deepEqual(await (await ask('/api/bot-token', { note })).json(), { token: '5:new' });
+  assert.equal(calls[2].sent.user_id, 5);
+  assert.equal((await ask('/api/bot-token', { note }, initDataFor(2))).status, 400, 'somebody else with the same note');
+  assert.equal((await ask('/api/bot-token', { note: 'bot.5.1.9999999999.00' })).status, 400, 'an invented note');
+  assert.equal(calls.length, 3, 'Telegram was asked for the token only once');
+});
+
+test('only Telegram can tell our bot something', async () => {
+  const { calls, tell } = serverWith();
+  assert.equal((await tell({ message: { chat: { id: 1, type: 'private' } } }, 'wrong')).status, 403);
+  assert.equal(calls.length, 0);
+  await tell({ message: { chat: { id: 1, type: 'private' }, text: '/start' } });
+  assert.equal(buttonOf(calls[0]).origin, ORIGIN);
+});
+
+test('an error never shows our token', async () => {
+  const { ask } = serverWith((url) => { throw new Error(`no internet for ${url}`); });
+  const text = await (await ask('/api/new-bot', { name: 'a', username: 'b' })).text();
+  assert.ok(!text.includes(OUR_TOKEN) && text.includes('try again'), text);
+});
+
+// --- The relay -------------------------------------------------------------------------------------------------------
+
+test('the relay goes only where the installer needs to go', async () => {
+  const { calls, ask } = serverWith(() => Response.json({}));
+  const refused = [
+    '/api/cloudflare/user/tokens', `/api/cloudflare/accounts/${ACCOUNT}/members`, `/api/cloudflare/accounts/${ACCOUNT}/workers/workers/shop`,
+    `/api/cloudflare/accounts/${ACCOUNT}/workers/workers/otb-a/../../../members`, `/api/cloudflare/accounts/${ACCOUNT}%2Fmembers`,
+    '/api/bot?at=https://example.com', '/api/bot?at=http://otb-a.b.workers.dev', '/api/bot?at=https://otb-a.b.workers.dev.example.com',
+    '/api/bot?at=https://example.com/otb-a.b.workers.dev', '/api/bot?at=https://otb-a.b.workers.dev/path', '/api/bot',
+  ];
+  for (const path of refused) assert.equal((await ask(path, {})).status, 400, path);
+  assert.equal(calls.length, 0);
+  assert.equal((await ask(`/api/cloudflare/accounts/${ACCOUNT}/workers/workers/otb-a`, {})).status, 200);
+});
+
+test('the relay passes on only the headers that are needed, in both directions', async () => {
+  const { calls, visit } = serverWith(() => new Response('{}', { headers: { 'Set-Cookie': 'a=b', 'Content-Type': 'application/json' } }));
+  const response = await visit('/api/cloudflare/accounts?page=2', {
+    headers: { 'X-Telegram-Init-Data': initDataFor(1), Authorization: 'Bearer secret', Cookie: 'c=d' },
+  });
+  assert.equal(calls[0].url, 'https://api.cloudflare.com/client/v4/accounts?page=2');
+  assert.deepEqual(calls[0].headers, { Authorization: 'Bearer secret' });
+  assert.equal(response.headers.get('Set-Cookie'), null);
+});
+
+/** A connection like the one of the page: through BotShelf's server, into the fake world. */
+function pageIn(world) {
+  // Telegram gets forms from the page. The fake world reads JSON, so translate; and check that the browser wouldn't have
+  // to ask Telegram for permission first.
+  const outside = (url, options) => {
+    if (!(options?.body instanceof URLSearchParams)) return world.send(url, options);
+    assert.equal(options.headers, undefined, 'a form for Telegram must not have extra headers');
+    const read = (value) => { try { return JSON.parse(value); } catch { return value; } };
+    return world.send(url, { ...options, body: JSON.stringify(Object.fromEntries([...options.body].map(([name, value]) => [name, read(value)]))) });
+  };
+  const server = createServer({}, world.send);
+  return createSend(initDataFor(1), (url, options) => (url.startsWith('/')
+    ? server.fetch(new Request(ORIGIN + url, options), env) : outside(url, options)));
+}
+
+test('the installer works from the page: install, open, check, update, remove', async () => {
+  const world = fakeWorld();
+  const { forInstaller } = pageIn(world);
+  const installer = createInstaller({ cloudflareToken: CLOUDFLARE_TOKEN, shared: readShared(), send: forInstaller, pause: async () => {} });
+  const bot = {
+    description: { contract: 1, id: 'test-bot', name: 'Test', description: 'Says hello.', version: '1.0.0', access: ['owner'],
+      setup: [], websites: [], stores: [], schedules: {}, reads_all_messages: false },
+    files: { 'tgcloud/handlers/message.js': 'export default () => {};' },
+  };
+  const { link } = await installer.install(bot, { botToken: BOT_TOKEN });
+  assert.ok(world.webhook.allowed_updates.includes('message') && world.webhook.drop_pending_updates === true, 'lists and yes/no arrive intact');
+  assert.equal(await world.open(1, link), 'claimed');
+  assert.equal((await installer.check(bot)).same, true);
+  assert.deepEqual(await installer.update(bot), { from: '1.0.0', to: '1.0.0' });
+  assert.deepEqual(await installer.remove('test-bot'), { telegram: 'disconnected' });
+  assert.deepEqual(await installer.list(), []);
+});
+
+// --- Cloudflare's "Authorize" page --------------------------------------------------------------------------------------
+
+/** A sign-in at Cloudflare that behaves as in experiment 8: codes and refresh tokens work once. */
+function fakeSignIn() {
+  let latest = null; // the only refresh token that works
+  let count = 0;
+  return async (url, { body }) => {
+    const fields = Object.fromEntries(body);
+    if (url.endsWith('/revoke')) { latest = null; return new Response(''); }
+    const valid = fields.grant_type === 'refresh_token' ? fields.refresh_token === latest : fields.code === 'code' && fields.code_verifier;
+    if (!valid || (fields.code && count)) return Response.json({ error: 'invalid_grant' }, { status: 400 });
+    count += 1;
+    latest = `refresh-${count}`;
+    return Response.json({ access_token: `access-${count}`, refresh_token: latest });
+  };
+}
+/** Storage in memory, like a browser window's. */
+const memory = (data = new Map()) => ({ data, getItem: (name) => data.get(name) ?? null, setItem: (name, value) => data.set(name, value), removeItem: (name) => data.delete(name) });
+/** Telegram's helper, with or without a safe place. */
+const telegramWith = (safe) => ({
+  isVersionAtLeast: () => Boolean(safe),
+  SecureStorage: safe && Object.fromEntries(['getItem', 'setItem', 'removeItem']
+    .map((name) => [name, (...values) => { const done = values.pop(); done(null, safe[name](...values)); }])),
+});
+
+test('from "Authorize" back into the chat, then renew and forget', async () => {
+  const { calls, visit } = serverWith();
+  const server = createServer({}, async () => { throw new Error('not needed'); });
+  const { ask } = createSend(initDataFor(1), (url, options) => server.fetch(new Request(ORIGIN + url, options), env));
+  const safe = memory();
+  const vault = createVault(telegramWith(safe), memory());
+  const access = createAccess({ vault, ask, origin: ORIGIN, send: fakeSignIn() });
+
+  const link = new URL(await access.link());
+  const { secret } = JSON.parse(safe.data.get('sign-in'));
+  assert.ok(!link.href.includes(secret), 'the link contains only a fingerprint of the random text');
+  assert.equal(link.searchParams.get('redirect_uri'), `${ORIGIN}/back`);
+
+  // Cloudflare sends the browser to our server, which sends the code into the chat of the right person.
+  const page = await (await visit(`/back?code=code&state=${link.searchParams.get('state')}`)).text();
+  assert.match(page, /press .*Continue/);
+  assert.equal(calls[0].sent.chat_id, 1);
+  const back = buttonOf(calls[0]).searchParams;
+
+  assert.equal(await access.finish(back.get('code'), 'another-state'), null);
+  assert.equal(await access.finish(back.get('code'), back.get('state')), 'access-1');
+  assert.equal(await access.finish(back.get('code'), back.get('state')), null, 'the button works once');
+  assert.equal(await access.renew(), 'access-2');
+  assert.equal(await access.renew(), 'access-3', 'the new refresh token was saved');
+  assert.ok(![...safe.data.values()].some((value) => value.includes('access-')), 'the access token itself is never saved');
+  assert.equal(await access.forget(), true);
+  assert.equal(await access.renew(), null);
+  assert.equal(safe.data.size, 0);
+});
+
+test('a strange or refused way back from Cloudflare changes nothing', async () => {
+  const { calls, visit } = serverWith();
+  assert.match(await (await visit('/back?code=code&state=sign-in.1.9999999999.00')).text(), /expired/);
+  const state = await writeNote('sign-in', [1], 60, OUR_TOKEN);
+  assert.match(await (await visit(`/back?error=access_denied&state=${state}`)).text(), /didn&#39;t allow/);
+  assert.equal(calls.length, 0);
+});
+
+test('without a safe place, the access stays in this one window', async () => {
+  const spare = memory();
+  const vault = createVault(telegramWith(null), spare);
+  assert.equal(await vault.isSafe(), false);
+  await vault.set('refresh', 'x');
+  assert.equal(await vault.get('refresh'), 'x');
+  assert.equal(spare.data.size, 1);
+
+  // This Telegram promises a safe place, but never answers.
+  const silent = { isVersionAtLeast: () => true, SecureStorage: { getItem() {} } };
+  assert.equal(await createVault(silent, memory(), 5).isSafe(), false);
+});
+
+// --- The package ----------------------------------------------------------------------------------------------------------
+
+test('everything that the page imports is in the package', (t) => {
+  const folder = mkdtempSync(join(tmpdir(), 'otb-'));
+  t.after(() => rmSync(folder, { recursive: true }));
+  mkdirSync(join(folder, 'tgcloud'));
+  writeFileSync(join(folder, 'bot.json'), '{}');
+  const { files } = packBotShelf(folder);
+  const seen = new Set();
+  /** Follow the import lines from file to file, as a browser does. */
+  (function follow(address) {
+    if (seen.has(address)) return;
+    seen.add(address);
+    assert.ok(files[address], `${address} is missing`);
+    for (const [, target] of files[address].text.matchAll(/^(?:import .*|\}) from '([^']+)';/gm)) {
+      follow(new URL(target, ORIGIN + address).pathname);
+    }
+  }('/page/page.js'));
+  assert.ok(seen.has('/installer/installer.js') && seen.has('/shared/access/access.js'));
+});

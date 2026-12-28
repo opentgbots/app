@@ -1,6 +1,7 @@
 # The OpenTgBots bot contract, version 1
 
-A bot that follows this contract can be installed by the OpenTgBots app without changing the app. Bots are written
+A bot that follows this contract can be installed by OpenTgBots without changing OpenTgBots. "The app" means the program
+that installs bots: BotShelf's page or the command. Bots are written
 for [Telegram Serverless](https://core.telegram.org/bots/serverless); our adapter makes the same code run on
 Cloudflare.
 

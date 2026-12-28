@@ -12,7 +12,8 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { cloudflare } from '../../experiments/lib/cloudflare.mjs';
 import { hide, say } from '../../experiments/lib/tokens.mjs';
-import { waitFor, workers } from '../../experiments/lib/workers.mjs';
+import { workers } from '../../experiments/lib/workers.mjs';
+import { waitUntilSteady } from '../../command/steady.mjs';
 import { fingerprint, newOwnerCode } from '../../shared/access/access.js';
 import { ACCESS_TABLE, SAVE_CODE } from '../../shared/access/d1-store.js';
 import { KV_TABLE } from '../../shared/adapter/kv.js';
@@ -100,7 +101,8 @@ try {
     { type: 'secret_text', name: 'BOT_TOKEN', text: '1:invented' },
     { type: 'secret_text', name: 'WEBHOOK_SECRET', text: secret },
   ]);
-  check('the bot is live', (await waitFor(url, (_, body) => body === `OpenTgBots: ${LABEL}`)).ready, true);
+  // Without this, some messages below would reach a data centre that doesn't know the bot yet.
+  check('the bot is live', await waitUntilSteady(async () => (await (await fetch(url)).text()) === `OpenTgBots: ${LABEL}`), true);
 
   let updates = 0; // every message gets its own number, as from Telegram
   /** Send the bot a message as Telegram would. Returns the whole answer. */

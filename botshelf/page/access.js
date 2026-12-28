@@ -1,0 +1,94 @@
+/**
+ * Gets the person's permission to work in their Cloudflare account, and keeps it on their phone.
+ *
+ * How it works (the technique is called OAuth, "authorization code with PKCE"; experiment 8 tried it first):
+ *   1. The page makes up a random text and keeps it. It opens Cloudflare's page with only a fingerprint of that text.
+ *   2. The person presses "Authorize". Cloudflare gives a short code to our server, which sends it into the chat.
+ *   3. The page exchanges the code and the random text for the access. Whoever has only the code can't do that. So
+ *      even our own server can't use the code that passes through it.
+ *
+ * The access lasts one hour. A second text, the "refresh token", gets a new one without asking the person again. Only
+ * that second text is saved, and it changes with every use.
+ *
+ * This file calls Cloudflare's sign-in directly, not through our server. Cloudflare allows that for pages whose address
+ * was given when registering the app.
+ */
+
+const AUTHORIZE = 'https://dash.cloudflare.com/oauth2/auth';
+const TOKEN = 'https://dash.cloudflare.com/oauth2/token';
+const REVOKE = 'https://dash.cloudflare.com/oauth2/revoke';
+
+/** Programs, databases, and a refresh token. */
+const SCOPES = 'workers-scripts.write d1.write offline_access';
+
+/** Write bytes with characters that are allowed in a web address. */
+const toAddressText = (bytes) => btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
+
+/**
+ * @param {object} options
+ * @param {{ get: (name: string) => Promise<string | null>, set: Function, remove: Function }} options.vault the phone's
+ *   safe place, see vault.js
+ * @param {(name: string) => Promise<any>} options.ask asks our server, see send.js
+ * @param {string} options.origin the address of our server, for example "https://example.com"
+ * @param {typeof fetch} [options.send] makes web requests; only tests change it
+ */
+export function createAccess({ vault, ask, origin, send = (...call) => fetch(...call) }) {
+  /** Send a form to Cloudflare's sign-in. */
+  const post = (address, fields) => send(address, { method: 'POST', body: new URLSearchParams(fields) });
+
+  /** Exchange a code or a refresh token for an access token. */
+  async function exchange(clientId, fields) {
+    const response = await post(TOKEN, { client_id: clientId, ...fields });
+    const answer = await response.json();
+    if (!response.ok) return null; // too old, already used, or taken back by the person
+    // The old refresh token has just stopped working. So the new one is saved before anything else can go wrong.
+    await vault.set('refresh', JSON.stringify({ clientId, token: answer.refresh_token }));
+    return answer.access_token;
+  }
+
+  return {
+    /** Prepare the link to Cloudflare's page. */
+    async link() {
+      const { clientId, state } = await ask('sign-in');
+      const secret = toAddressText(crypto.getRandomValues(new Uint8Array(32)));
+      await vault.set('sign-in', JSON.stringify({ clientId, state, secret }));
+      const print = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret)));
+      return `${AUTHORIZE}?${new URLSearchParams({
+        client_id: clientId, redirect_uri: `${origin}/back`, response_type: 'code', scope: SCOPES,
+        state, code_challenge: toAddressText(print), code_challenge_method: 'S256',
+      })}`;
+    },
+
+    /**
+     * The person came back with a code.
+     * @returns {Promise<string | null>} the access token, or null if the code doesn't work (any more)
+     */
+    async finish(code, state) {
+      const started = JSON.parse(await vault.get('sign-in') ?? 'null');
+      // The code must belong to the sign-in that began on this phone. The button in the chat can be pressed again
+      // later, and then there is no such sign-in any more.
+      if (!started || started.state !== state) return null;
+      await vault.remove('sign-in');
+      return exchange(started.clientId, {
+        grant_type: 'authorization_code', redirect_uri: `${origin}/back`, code, code_verifier: started.secret,
+      });
+    },
+
+    /** Get a new access token without the person. Null if there is no saved access, or if it has ended. */
+    async renew() {
+      const saved = JSON.parse(await vault.get('refresh') ?? 'null');
+      return saved && exchange(saved.clientId, { grant_type: 'refresh_token', refresh_token: saved.token });
+    },
+
+    /**
+     * Give the access back: Cloudflare ends it, and the phone forgets it.
+     * @returns {Promise<boolean>} false if Cloudflare didn't confirm. The phone has forgotten the access anyway
+     */
+    async forget() {
+      const saved = JSON.parse(await vault.get('refresh') ?? 'null');
+      await vault.remove('refresh');
+      if (!saved) return true;
+      return post(REVOKE, { client_id: saved.clientId, token: saved.token }).then((response) => response.ok, () => false);
+    },
+  };
+}

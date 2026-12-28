@@ -4,13 +4,14 @@
   "homepage": "https://github.com/opentgbots/app",
   "repository": { "type": "git", "url": "git+https://github.com/opentgbots/app.git" },
   "private": true,
-  "license": "GPL-3.0-or-later",
+  "license": "AGPL-3.0-or-later",
   "type": "module",
   "engines": { "node": ">=22.15" },
   "scripts": {
     "test": "node --experimental-vm-modules --disable-warning=ExperimentalWarning --test \"tests/*.test.mjs\"",
     "test:cloudflare": "node tests/live/cloudflare.mjs",
     "test:installer": "node tests/live/installer.mjs",
+    "botshelf": "node botshelf/deploy.mjs",
     "otb": "node command/otb.mjs",
     "check-bot": "node shared/contract/check.mjs"
   }

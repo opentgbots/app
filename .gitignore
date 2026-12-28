@@ -22,13 +22,6 @@ build/
 coverage/
 *.tsbuildinfo
 
-# --- Expo / React Native / Android (for the app, later) --------------------------
-.expo/
-/android/
-/ios/
-*.apk
-*.aab
-
 # --- Logs, editors and operating systems --------------------------------------
 *.log
 .DS_Store

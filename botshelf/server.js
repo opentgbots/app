@@ -1,0 +1,191 @@
+/**
+ * BotShelf's server: the bot that people talk to, the page that opens inside Telegram, and the relay.
+ *
+ * It runs on Cloudflare and has no database. This is the first test version (phase 2, session 5).
+ *
+ *   GET  /…                  the page and the code it uses
+ *   GET  /back               where Cloudflare sends the person after "Authorize"
+ *   POST /telegram           what Telegram tells our bot
+ *   POST /api/new-bot        prepare Telegram's window for creating a bot
+ *   POST /api/bot-token      get the token of the bot that this person has just created
+ *   POST /api/sign-in        what the page needs for the link to Cloudflare's "Authorize" page
+ *   any  /api/cloudflare/…   the relay to Cloudflare, see relay.js
+ *   any  /api/bot?at=…       the relay to an installed bot
+ */
+
+import { readInitData, readNote, writeNote } from './proof.js';
+import { refuse, toBot, toCloudflare } from './relay.js';
+
+/** How long a person has to go on after creating a bot, or after pressing "Authorize", in seconds: one hour. */
+const NOTE_SECONDS = 60 * 60;
+
+/** The updates that we want from Telegram. "managed_bot" isn't sent unless one asks for it. */
+export const UPDATES = ['message', 'managed_bot'];
+
+/**
+ * What our page may do. The browser enforces this, even if somebody managed to slip foreign code into the page:
+ * code only from us and from Telegram, and calls only to us, Telegram and Cloudflare's sign-in.
+ */
+const PAGE_RULES = [
+  'default-src \'none\'',
+  'script-src \'self\' https://telegram.org',
+  'style-src \'self\'',
+  'connect-src \'self\' https://api.telegram.org https://dash.cloudflare.com',
+  // Only Telegram's own web version may show our page inside another page.
+  'frame-ancestors https://web.telegram.org',
+  'base-uri \'none\'',
+  'form-action \'none\'',
+].join('; ');
+
+const json = (value) => Response.json(value, { headers: { 'Cache-Control': 'no-store' } });
+
+/** Make a text safe to put into a web page: characters with a special meaning there are written differently. */
+const escape = (text) => text.replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
+
+/**
+ * @param {Record<string, { type: string, text: string }>} files the page's files by address, for example "/page/page.js"
+ * @param {typeof fetch} [send] makes web requests; only tests change it
+ */
+export function createServer(files, send = (...call) => fetch(...call)) {
+  /** Call Telegram as BotShelf. */
+  async function telegram(env, method, parameters) {
+    const response = await send(`https://api.telegram.org/bot${env.BOT_TOKEN}/${method}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(parameters),
+    });
+    const { ok, result, description } = await response.json();
+    // The address contains our token, so it must not be part of the message. Telegram's description is harmless.
+    if (!ok) throw new Error(`Telegram refused ${method}: ${description}`);
+    return result;
+  }
+
+  /** Send a message with one button that opens our page. `parameters` are added to the page's address. */
+  const sendButton = (env, origin, person, text, button, parameters = {}) => telegram(env, 'sendMessage', {
+    chat_id: person,
+    text,
+    reply_markup: { inline_keyboard: [[{ text: button, web_app: { url: `${origin}/?${new URLSearchParams(parameters)}` } }]] },
+  });
+
+  // --- What Telegram tells our bot -----------------------------------------------------------------------
+
+  async function hear(request, env, origin) {
+    // At setup, Telegram was given a secret, and it sends that secret along. Nobody else knows it.
+    if (!env.WEBHOOK_SECRET || request.headers.get('X-Telegram-Bot-Api-Secret-Token') !== env.WEBHOOK_SECRET) {
+      return new Response('refused', { status: 403 });
+    }
+    const { message, managed_bot: change } = await request.json();
+    if (message?.managed_bot_created) {
+      // The person has just created a bot through us. We write down for ourselves whose bot it is, in a signed note
+      // inside the button, because we have no database.
+      const { bot } = message.managed_bot_created;
+      const note = await writeNote('bot', [bot.id, message.from.id], NOTE_SECONDS, env.BOT_TOKEN);
+      await sendButton(env, origin, message.from.id, `@${bot.username} is yours. It can't do anything yet.`, 'Continue', { note });
+    } else if (message?.chat.type === 'private') {
+      await sendButton(env, origin, message.chat.id, 'Pick a bot, and get your own private copy of it.', 'Open BotShelf');
+    } else if (change) {
+      // Telegram sends this for a new bot, a new token and a new owner, without saying which. This message exists only in
+      // the test version: it shows us what we still hear after the owner has revoked the token (experiment 10).
+      await telegram(env, 'sendMessage', { chat_id: change.user.id, text: `(Test) Telegram told me that @${change.bot.username} is new or has changed.` })
+        .catch(() => {}); // the person may have blocked us, and then there is nobody to tell
+    }
+    return new Response('OK');
+  }
+
+  // --- The way back from Cloudflare ---------------------------------------------------------------------------
+
+  /**
+   * After "Authorize", Cloudflare sends the person's browser here, with a short code in the address.
+   *
+   * The browser isn't Telegram, so the page that waits for the code can't see it. We send the code there as a button in
+   * the chat. That is safe: the code is worth nothing without a random text that never left the page (see page/access.js).
+   */
+  async function comeBack(url, env, origin) {
+    const state = url.searchParams.get('state');
+    // The note in "state" was written for one person. So nobody can send a stranger's code into someone else's chat.
+    const [person] = await readNote('sign-in', state, env.BOT_TOKEN) ?? [];
+    let text = 'This link has expired. Please go back to Telegram and start again.';
+    if (person && url.searchParams.get('code')) {
+      await sendButton(env, origin, person, 'Cloudflare said yes.', 'Continue', { code: url.searchParams.get('code'), state });
+      text = 'Done. Go back to Telegram and press "Continue".';
+    } else if (person) {
+      text = 'You didn\'t allow it, so nothing has changed. You can go back to Telegram.';
+    }
+    // This page runs no code at all, so the strictest rule fits.
+    return new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>BotShelf</title><h1>${escape(text)}</h1><p><a href="https://t.me/${escape(env.BOT_USERNAME)}">Open Telegram</a></p>`, {
+      headers: {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Content-Security-Policy': 'default-src \'none\'',
+        'Cache-Control': 'no-store',
+        // The address of this page contains the code, so it isn't passed on to the next page.
+        'Referrer-Policy': 'no-referrer',
+      },
+    });
+  }
+
+  // --- What our page asks for -----------------------------------------------------------------------------------
+
+  async function api(request, url, env) {
+    const person = await readInitData(request.headers.get('X-Telegram-Init-Data'), env.BOT_TOKEN);
+    if (!person) return refuse('Please close this page and open it again from the chat.');
+
+    if (url.pathname.startsWith('/api/cloudflare/')) {
+      return toCloudflare(request, url.pathname.slice('/api/cloudflare'.length), url.search, send);
+    }
+    if (url.pathname === '/api/bot') return toBot(request, url.searchParams.get('at') ?? '', send);
+    if (request.method !== 'POST') return refuse('There is nothing here.');
+
+    if (url.pathname === '/api/new-bot') {
+      const { name, username } = await request.json();
+      // Telegram keeps the button for this one person, and the page opens it by its number.
+      const { id } = await telegram(env, 'savePreparedKeyboardButton', {
+        user_id: person.id,
+        button: { text: 'Create', request_managed_bot: { request_id: 1, suggested_name: name, suggested_username: username } },
+      });
+      return json({ id });
+    }
+    if (url.pathname === '/api/bot-token') {
+      const { note } = await request.json();
+      const [bot, owner] = await readNote('bot', note, env.BOT_TOKEN) ?? [];
+      // The note alone isn't enough: somebody could have forwarded it. The person must be the one it was written for.
+      if (!bot || owner !== person.id) return refuse('This button has expired. Please create the bot again.');
+      return json({ token: await telegram(env, 'getManagedBotToken', { user_id: bot }) });
+    }
+    if (url.pathname === '/api/sign-in') {
+      return json({
+        clientId: env.OAUTH_CLIENT_ID,
+        state: await writeNote('sign-in', [person.id], NOTE_SECONDS, env.BOT_TOKEN),
+      });
+    }
+    return refuse('There is nothing here.');
+  }
+
+  return {
+    /** Cloudflare calls this for every request. `env` holds our token and our settings. */
+    async fetch(request, env) {
+      const url = new URL(request.url);
+      try {
+        if (url.pathname === '/telegram' && request.method === 'POST') return await hear(request, env, url.origin);
+        if (url.pathname === '/back') return await comeBack(url, env, url.origin);
+        if (url.pathname.startsWith('/api/')) return await api(request, url, env);
+      } catch (error) {
+        // Our messages contain no tokens. "error" itself could, for example inside an address, so only the text of
+        // errors that we made ourselves is shown.
+        const known = error.message?.startsWith('Telegram refused');
+        return refuse(known ? error.message : 'Something went wrong. Please try again.');
+      }
+      const file = files[url.pathname === '/' ? '/page/index.html' : url.pathname];
+      if (!file) return new Response('There is nothing here.', { status: 404 });
+      return new Response(file.text, {
+        headers: {
+          'Content-Type': `${file.type}; charset=utf-8`,
+          'Content-Security-Policy': PAGE_RULES,
+          'Cache-Control': 'no-cache', // ask again each time, so that a new version arrives at once
+          'Referrer-Policy': 'no-referrer',
+          'X-Content-Type-Options': 'nosniff',
+        },
+      });
+    },
+  };
+}

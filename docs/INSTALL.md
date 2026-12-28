@@ -1,6 +1,6 @@
 # Install a bot from your computer
 
-The phone app doesn't exist yet. Until then, one command installs a bot into your own Cloudflare account. These steps
+BotShelf, which does this inside Telegram, isn't ready yet. Until then, one command installs a bot into your own Cloudflare account. These steps
 use Hello World.
 
 You need:

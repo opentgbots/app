@@ -15,6 +15,8 @@ import { fakeD1 } from './fake-d1.mjs';
 
 export const CLOUDFLARE_TOKEN = 'cloudflare-token-for-tests';
 export const BOT_TOKEN = '1000:bot-token-for-tests';
+/** Real account numbers look like this: 32 characters from 0-9 and a-f. */
+export const ACCOUNT = 'ab'.repeat(16);
 
 /** An answer in Cloudflare's shape. */
 const ok = (result) => Response.json({ success: true, errors: [], result });
@@ -35,7 +37,7 @@ export function fakeWorld() {
     breakAt: null, // { call: number, after: boolean }: the connection breaks at this request, before or after it
     numbers: 0, // gives every new thing its own id
   };
-  const newId = (kind) => `${kind}-${world.numbers += 1}`;
+  const newId = () => `${String(world.numbers += 1).padStart(8, '0')}-0000-4000-8000-000000000000`;
 
   // --- Telegram ------------------------------------------------------------------------------
   function telegram(url, options) {
@@ -89,8 +91,8 @@ export function fakeWorld() {
     const { pathname, searchParams } = new URL(url);
     const path = pathname.replace('/client/v4', '');
     const body = options.body ? JSON.parse(options.body) : null;
-    if (path === '/accounts') return ok([{ id: 'account-number', name: 'Test' }]);
-    const [area, kind, name, more, version] = path.replace('/accounts/account-number/', '').split('/');
+    if (path === '/accounts') return ok([{ id: ACCOUNT, name: 'Test' }]);
+    const [area, kind, name, more, version] = path.replace(`/accounts/${ACCOUNT}/`, '').split('/');
 
     if (area === 'workers' && kind === 'subdomain') {
       if (method === 'PUT') world.publicName = body.subdomain;
@@ -100,7 +102,7 @@ export function fakeWorld() {
       const program = world.programs.get(name);
       if (!name && method === 'GET') return ok(searchParams.get('page') === '1' ? [...world.programs.values()] : []);
       if (!name) {
-        const created = { id: newId('program'), name: body.name, versions: [], running: null, settings: body,
+        const created = { id: newId(), name: body.name, versions: [], running: null, settings: body,
           subdomain: { enabled: true, url: `https://${body.name}.${world.publicName}.workers.dev` } };
         world.programs.set(body.name, created);
         return ok(created);
@@ -114,7 +116,7 @@ export function fakeWorld() {
         if (bindings.includes(undefined)) return refuse(400, 10057, 'nothing to inherit');
         const texts = Object.fromEntries(body.modules.map((m) => [m.name, Buffer.from(m.content_base64, 'base64').toString()]));
         if (Object.values(texts).some((text) => text.includes('BROKEN'))) return refuse(400, 10021, 'Uncaught SyntaxError');
-        program.running = { ...body, id: newId('version'), bindings, texts };
+        program.running = { ...body, id: newId(), bindings, texts };
         program.versions.push(program.running);
         return ok(show(program.running));
       }
@@ -127,7 +129,7 @@ export function fakeWorld() {
     // What is left is d1/database.
     if (!name && method === 'GET') return ok([...world.databases.values()].map(({ uuid, name: n }) => ({ uuid, name: n })));
     if (!name) {
-      const created = { uuid: newId('database'), name: body.name, d1: fakeD1() };
+      const created = { uuid: newId(), name: body.name, d1: fakeD1() };
       world.databases.set(body.name, created);
       return ok({ uuid: created.uuid, name: created.name });
     }

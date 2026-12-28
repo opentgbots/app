@@ -11,7 +11,7 @@ import { CLOUDFLARE, TELEGRAM, createTokenFile, onlyTokenFile, readTokenFile } f
 import { createInstaller, isOlder } from '../installer/installer.js';
 import { packageBot, sharedVersion, toBase64 } from '../installer/package.js';
 import { UPDATE_TYPES } from '../shared/contract/bot-json.js';
-import { BOT_TOKEN, CLOUDFLARE_TOKEN, fakeWorld } from './helpers/fake-world.mjs';
+import { ACCOUNT, BOT_TOKEN, CLOUDFLARE_TOKEN, fakeWorld } from './helpers/fake-world.mjs';
 
 const shared = readShared();
 const currency = { id: 'currency', label: 'Which currency?', type: 'choice', options: ['EUR', 'USD'], default: 'EUR', secret: false };
@@ -66,6 +66,22 @@ test('install: the owner gets in, strangers don\'t, and the link works once', as
   // An update can't change what Telegram sends, because the bot token is gone by then. So it must be everything.
   assert.deepEqual(world.webhook.allowed_updates, UPDATE_TYPES);
   assert.equal(world.webhook.drop_pending_updates, true);
+});
+
+test('Telegram hears of a new address only after five good answers in a row', async () => {
+  const world = fakeWorld();
+  let visits = 0;
+  // As on the real Cloudflare: the second and the sixth request reach a data centre that doesn't know the bot yet.
+  const send = async (url, options) => {
+    if (!url.includes('.workers.dev')) {
+      if (url.endsWith('/setWebhook')) assert.equal(visits, 11);
+      return world.send(url, options);
+    }
+    visits += 1;
+    return [2, 6].includes(visits) ? new Response('There is nothing here yet', { status: 404 }) : world.send(url, options);
+  };
+  await installerFor(world, { send }).install(bot(), { botToken: BOT_TOKEN });
+  assert.ok(world.webhook.url);
 });
 
 test('an expired link is refused and a new one works', async () => {
@@ -291,7 +307,7 @@ test('mistakes are explained before anything is created, and never show a token'
     const world = fakeWorld();
     await assert.rejects(async () => installerFor(world, options).install(theBot, { botToken }), (error) => {
       const everything = `${error.stack} ${JSON.stringify(error)} ${error.cause}`;
-      for (const secret of [CLOUDFLARE_TOKEN, wrongToken, botToken, 'account-number']) assert.ok(!everything.includes(secret));
+      for (const secret of [CLOUDFLARE_TOKEN, wrongToken, botToken, ACCOUNT]) assert.ok(!everything.includes(secret));
       return code(expected)(error);
     });
     assert.deepEqual([world.programs.size, world.databases.size, world.publicName], [0, 0, null]);

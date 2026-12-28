@@ -1,4 +1,4 @@
-/** Reads a bot and the shared code from this computer. The phone app will get the same texts in another way. */
+/** Reads a bot and the shared code from this computer. BotShelf's page gets the same texts over the internet. */
 
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
@@ -14,7 +14,7 @@ const APP = fileURLToPath(new URL('..', import.meta.url));
  * @param {string} prefix what to write in front of each name
  * @returns {Record<string, string>} for example { 'tgcloud/lib/texts.js': 'the code' }
  */
-function readCode(folder, prefix) {
+export function readFolder(folder, prefix) {
   const files = {};
   const entries = readdirSync(folder, { recursive: true, withFileTypes: true });
   for (const entry of entries) {
@@ -29,14 +29,14 @@ function readCode(folder, prefix) {
 /** Read a bot's folder in the form that the installer wants. */
 export const readBot = (folder) => ({
   description: JSON.parse(readFileSync(join(folder, 'bot.json'), 'utf8')),
-  files: readCode(join(folder, 'tgcloud'), 'tgcloud/'),
+  files: readFolder(join(folder, 'tgcloud'), 'tgcloud/'),
 });
 
 /** Read the shared code that the installer adds to every bot, and the cleanup program. */
 export const readShared = () => ({
   modules: {
-    ...readCode(join(APP, 'shared', 'access'), 'otb/access/'),
-    ...readCode(join(APP, 'shared', 'adapter'), 'otb/adapter/'),
+    ...readFolder(join(APP, 'shared', 'access'), 'otb/access/'),
+    ...readFolder(join(APP, 'shared', 'adapter'), 'otb/adapter/'),
   },
   cleanup: readFileSync(join(APP, 'installer', 'cleanup-program.js'), 'utf8'),
 });

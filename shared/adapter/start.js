@@ -17,7 +17,7 @@ import { isFirstTime } from './once.js';
 
 /** What the shared code itself says to people. */
 export const REPLIES = {
-  expired: 'This link has expired. Open the OpenTgBots app and ask for a new one.',
+  expired: 'This link has expired. Ask for a new one where you installed this bot.',
   stranger: 'This is not your bot.',
   failed: 'Sorry, something went wrong. Please try again.',
   repeated: 'I may not have finished with your last message. Please check before you send it again.',

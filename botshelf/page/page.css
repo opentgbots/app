@@ -1,0 +1,25 @@
+/* The look of the test page. The colours come from the person's own Telegram theme; the second value is used outside it. */
+:root { color-scheme: light dark; }
+body {
+  margin: 0;
+  background: var(--tg-theme-bg-color, Canvas);
+  color: var(--tg-theme-text-color, CanvasText);
+  font: 17px/1.45 system-ui, sans-serif;
+}
+main { max-width: 34rem; margin: 0 auto; padding: 1rem; }
+h1 { margin: 0 0 .25rem; font-size: 1.6rem; }
+h2 { margin: 1.5rem 0 .25rem; font-size: 1.15rem; }
+p { margin: .5rem 0; }
+a { color: var(--tg-theme-link-color, LinkText); }
+.test, .small { font-size: .85rem; color: var(--tg-theme-hint-color, GrayText); }
+button {
+  display: block; width: 100%; margin: .6rem 0; padding: .8rem;
+  border: 0; border-radius: .7rem; font: inherit; font-weight: 600;
+  background: var(--tg-theme-button-color, #2678b6); color: var(--tg-theme-button-text-color, #fff);
+}
+button.quiet { background: var(--tg-theme-secondary-bg-color, ButtonFace); color: var(--tg-theme-text-color, ButtonText); }
+button:disabled { opacity: .5; }
+input { box-sizing: border-box; width: 100%; padding: .7rem; font: inherit; }
+summary { padding: .5rem 0; color: var(--tg-theme-link-color, LinkText); }
+/* "hidden" must win over "display: block" above. */
+[hidden] { display: none; }

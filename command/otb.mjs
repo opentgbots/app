@@ -1,7 +1,7 @@
 /**
  * The developer command: installs, updates, checks and removes bots from a computer.
  *
- * It is a thin layer around installer/, which the phone app will use as well. The steps for people are in
+ * It is a thin layer around installer/, which BotShelf's page uses as well. The steps for people are in
  * docs/INSTALL.md.
  *
  * Usage, in the folder of this repo: node command/otb.mjs <what to do>     (without anything, it shows the list)

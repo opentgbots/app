@@ -24,4 +24,4 @@ You need Node.js 22.15 or newer, and nothing else. There are no packages to inst
 ## Licence
 
 Your change gets the licence of the folder it is in, see [LICENSING.md](LICENSING.md). For most of this repo that is
-GPL-3.0-or-later together with the app store exception. For the three folders in `shared/` it is MIT.
+AGPL-3.0-or-later. For the three folders in `shared/` it is MIT.

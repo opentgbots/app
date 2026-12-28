@@ -232,3 +232,35 @@ Still open:
 
 To repeat it: `node experiments/exp8a-permissions.mjs`, then `node experiments/exp8b-consent.mjs` with `register`,
 `authorize` and `remove`. The second needs one more token, which is explained at its top.
+
+## From a phone app to a Telegram bot (28 December 2026)
+
+After the friend test, we decided to build BotShelf (a working title), a Telegram bot with a page that opens inside
+Telegram, instead of an Android app. These are the facts behind the new design. They come from the documentation and from
+calls without any token. **Nothing here has been tried inside Telegram yet**; that is session 5.
+
+- **One bot can now create another for a person.** [Managed bots](https://core.telegram.org/bots/features#managed-bots)
+  exist since April 2026. The person confirms a name in a window, and nobody has to visit BotFather or copy a token.
+- **The price is trust.** The bot that created another one can fetch its token at any time. The documentation describes no
+  way for the owner to end that. So whoever holds BotShelf's own token could take over all these bots.
+- **A web page can't call Cloudflare.** Cloudflare answers the browser's question for permission with status 400. So a small
+  server of ours has to pass the calls on, and people's access travels through it.
+- **A web page can call Telegram, but only with forms.** Before a request with JSON, a browser asks for permission first, and
+  Telegram answers that with status 501. For a form the browser doesn't ask, and Telegram's answer may be read.
+- **Cloudflare's sign-in may be called from a page** whose address was given in `allowed_cors_origins` when registering the
+  app. This is from the documentation; experiment 9 has to show it.
+- **There is no "type this code on the other device" way for us.** Cloudflare's public description mentions it, but the
+  documentation says that it is only for Cloudflare's own apps.
+- **The code from Cloudflare doesn't fit into a link to a bot.** Telegram documents 64 characters for `start`, and the code is
+  probably longer. So BotShelf sends the code into the chat, behind a button that opens the page.
+- **Telegram's safe place for secrets** (`SecureStorage`) uses the phone's own protection. The page falls back to the memory
+  of its window where that is missing.
+- `@BotShelfBot` and `@BotShelf` belong to somebody else.
+- **A new address on Cloudflare is unreliable for about 30 seconds.** We asked two brand-new addresses ten times at once, over
+  and over. The first good answer came after 2.6 seconds, but the last bad one after 26 and 30 seconds. In between, up to two
+  thirds of the answers were "There is nothing here yet". On 26 December our tests hadn't noticed this. The installer now
+  waits for five good answers in a row before it tells Telegram, so an install takes a few seconds longer. Telegram repeats
+  a message that wasn't accepted, so a late bad answer should only delay it.
+
+What we checked ourselves: the tests, the whole way through the page in a normal browser with a stand-in for Telegram and
+Cloudflare (`node tests/live/stage.mjs`), and again the installer on the real Cloudflare.

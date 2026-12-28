@@ -2,11 +2,12 @@
 
 [![Tests](https://github.com/opentgbots/app/actions/workflows/tests.yml/badge.svg)](https://github.com/opentgbots/app/actions/workflows/tests.yml)
 
-OpenTgBots will be a free, open-source Android app that lets people who never code install Telegram bots into their own
-accounts. No server of ours is involved: people's tokens go only to Telegram and to their own hosting account.
+OpenTgBots is a free, open-source way for people who never code to install Telegram bots into their own accounts, without
+leaving Telegram. A bot and its data live in its owner's hosting account, and we store no tokens, messages or data.
 
-**In development.** The app doesn't exist yet. What works today is the installer behind it, as a command for a computer:
-it installs, updates, checks and removes a bot in your own free Cloudflare account. See
+**In development.** [BotShelf](botshelf), the Telegram bot that guides people through this, is a first test version. What
+works today is the installer behind it, as a command for a computer. With the command, tokens go only to Telegram and to
+your own hosting account. It installs, updates, checks and removes a bot in your own free Cloudflare account. See
 [docs/INSTALL.md](docs/INSTALL.md).
 
 ## How it works
@@ -22,8 +23,9 @@ byte. Removing a bot deletes its program and its data from your account.
 
 | Folder | What it is |
 | --- | --- |
-| `installer/` | Installs, updates, checks and removes bots. The app will use the same code |
-| `command/` | The command around it |
+| `installer/` | Installs, updates, checks and removes bots. BotShelf's page uses the same code |
+| `command/` | The command around it, for a computer |
+| `botshelf/` | BotShelf: the Telegram bot, the page that opens in it, and a small server |
 | `shared/contract/` | [The bot contract](shared/contract/CONTRACT.md): what a bot must look like, and a checker |
 | `shared/adapter/` | Makes bots written for Telegram Serverless run on Cloudflare |
 | `shared/access/` | Lets only the owner use a bot |
@@ -53,5 +55,5 @@ OpenTgBots is an independent project. It isn't connected to Telegram or Cloudfla
 
 ## Licence
 
-GPL-3.0-or-later with an exception for app stores. The three folders in `shared/` are MIT. See
+AGPL-3.0-or-later. The three folders in `shared/` are MIT. See
 [LICENSING.md](LICENSING.md).

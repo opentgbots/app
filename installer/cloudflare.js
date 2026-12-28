@@ -181,13 +181,15 @@ export function createCloudflare(token, send) {
    * @param {string} name the program
    * @param {{ start: string, modules: Record<string, string>, bindings: object[], tag: string }} version
    *   `start` is the module that runs first. `bindings` are the connections: the database, the secrets, or
-   *   "inherit" to take over the ones of the version before. `tag` is a note for ourselves, up to 100 bytes
+   *   "inherit" to take over the ones of the version before. `tag` is a note for ourselves, up to 100 bytes.
+   *   `flags` switches on special behaviour of Cloudflare's runtime; bots don't need any
    */
-  async function uploadVersion(name, { start, modules, bindings, tag }) {
+  async function uploadVersion(name, { start, modules, bindings, tag, flags = [] }) {
     mustBeOurs(name);
     return call('POST', `/workers/workers/${name}/versions?deploy=true`, {
       main_module: start,
       compatibility_date: RUNTIME_DATE,
+      ...(flags.length ? { compatibility_flags: flags } : {}),
       bindings,
       annotations: { 'workers/tag': tag },
       modules: Object.entries(modules).map(([moduleName, text]) => ({

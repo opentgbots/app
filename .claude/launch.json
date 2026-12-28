@@ -1,0 +1,6 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "botshelf-stage", "runtimeExecutable": "node", "runtimeArgs": ["tests/live/stage.mjs"], "port": 8790 }
+  ]
+}

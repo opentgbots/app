@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BotShelf</title>
+  <link rel="stylesheet" href="/page/page.css">
+  <!-- Telegram's own helper. It tells the page who is looking, and opens Telegram's windows. -->
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script type="module" src="/page/page.js"></script>
+</head>
+<body>
+  <main>
+    <p class="test">Test version</p>
+    <h1 id="name">BotShelf</h1>
+    <p id="about">Loading…</p>
+    <p id="stores"></p>
+
+    <section id="step-access" hidden>
+      <h2>1. Your Cloudflare account</h2>
+      <p>Your bot needs a place to live. Cloudflare gives you one for free, and it belongs to you.</p>
+      <p>On the next page, press "Authorize". It allows BotShelf to put programs and databases into your account.</p>
+      <button id="allow">Allow access</button>
+    </section>
+
+    <section id="step-bot" hidden>
+      <h2>2. Your bot</h2>
+      <p>Telegram creates it for you, and it belongs to you.</p>
+      <p>Good to know: BotShelf's makers could also control a bot that is created this way. We don't do that.</p>
+      <button id="create">Create my bot</button>
+      <details>
+        <summary>I don't want that to be possible</summary>
+        <p>Create a bot in <a id="botfather" href="https://t.me/BotFather">BotFather</a> and paste its token here.</p>
+        <input id="token" type="password" autocomplete="off" aria-label="Token from BotFather" placeholder="123456:ABC…">
+        <button id="paste">Use this token</button>
+      </details>
+    </section>
+
+    <section id="step-install" hidden>
+      <h2>3. Install</h2>
+      <p id="install-text"></p>
+      <button id="install">Install</button>
+    </section>
+
+    <section id="installed" hidden>
+      <h2>Your bot is installed</h2>
+      <button id="open">Open my bot</button>
+      <button id="check" class="quiet">Check code</button>
+      <button id="update" class="quiet">Update</button>
+      <button id="remove" class="quiet">Remove</button>
+    </section>
+
+    <p id="status" role="status"></p>
+    <button id="forget" class="quiet" hidden>Forget my Cloudflare access</button>
+    <p class="small"><a id="source" href="https://github.com/opentgbots/app">Source code</a></p>
+  </main>
+</body>
+</html>
