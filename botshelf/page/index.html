@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>BotShelf</title>
   <link rel="stylesheet" href="/page/page.css">
   <!-- Telegram's own helper. It tells the page who is looking, and opens Telegram's windows. -->
@@ -10,49 +10,97 @@
   <script type="module" src="/page/page.js"></script>
 </head>
 <body>
+  <!-- Moves whenever the page is busy, so that nobody has to wonder whether it still works. -->
+  <div id="busy" role="progressbar" aria-label="Working"></div>
+
   <main>
-    <p class="test">Test version</p>
-    <h1 id="name">BotShelf</h1>
-    <p id="about">Loading…</p>
-    <p id="stores"></p>
+    <button id="back" class="link" hidden>‹ Back</button>
+    <p id="status" role="status" hidden></p>
 
-    <section id="step-access" hidden>
-      <h2>1. Your Cloudflare account</h2>
-      <p>Your bot needs a place to live. Cloudflare gives you one for free, and it belongs to you.</p>
-      <p>On the next page, press "Authorize". It allows BotShelf to put programs and databases into your account.</p>
-      <button id="allow">Allow access</button>
+    <!-- Exactly one of the following parts is visible. page.js decides which one. -->
+
+    <!-- Visible from the first moment, before any code has run. -->
+    <section id="loading">
+      <h1>Your bots</h1>
+      <p class="hint">Looking at your shelf…</p>
+      <div class="shelf"><div class="ghost"></div><div class="ghost"></div></div>
     </section>
 
-    <section id="step-bot" hidden>
-      <h2>2. Your bot</h2>
-      <p>Telegram creates it for you, and it belongs to you.</p>
-      <p>Good to know: BotShelf's makers could also control a bot that is created this way. We don't do that.</p>
-      <button id="create">Create my bot</button>
-      <details>
-        <summary>I don't want that to be possible</summary>
-        <p>Create a bot in <a id="botfather" href="https://t.me/BotFather">BotFather</a> and paste its token here.</p>
-        <input id="token" type="password" autocomplete="off" aria-label="Token from BotFather" placeholder="123456:ABC…">
-        <button id="paste">Use this token</button>
-      </details>
+    <section id="access" hidden>
+      <h1>Your own bots, on your own shelf</h1>
+      <p>Pick a bot, and get your own private copy of it. It takes about two minutes, and you don't need to know anything about computers.</p>
+      <div class="card">
+        <h2>First, a home for your bots</h2>
+        <p>Your bots live in an account at Cloudflare, a company that runs programs on the internet. The account is free, and it belongs to you.</p>
+        <p>On the next page, sign in or sign up, then press "Authorize". This allows BotShelf to put programs and databases into your account.</p>
+        <button id="allow">Continue to Cloudflare</button>
+        <p class="hint">Test version: for now, Cloudflare lets in only the makers of BotShelf.</p>
+      </div>
+      <div class="card later">
+        <h2>No account of your own? <span class="tag">Maybe later</span></h2>
+        <p>One day, we may offer to run your bots for you. You can't choose this yet. If it comes, your bot's data would be with us instead of with you, and you would see a full list of it before you decide.</p>
+      </div>
+      <button class="link to-stored">What BotShelf stores</button>
     </section>
 
-    <section id="step-install" hidden>
-      <h2>3. Install</h2>
-      <p id="install-text"></p>
-      <button id="install">Install</button>
+    <section id="waiting" class="middle" hidden>
+      <div class="spinner big"></div>
+      <h1>Waiting for Cloudflare</h1>
+      <p>Press "Authorize" on Cloudflare's page, then come back here. This page goes on by itself.</p>
+      <button id="again" class="quiet">Open Cloudflare again</button>
+      <button id="stop" class="link">Cancel</button>
+      <p class="hint">Nothing happens? Close this page and press "Continue" in the chat.</p>
     </section>
 
-    <section id="installed" hidden>
-      <h2>Your bot is installed</h2>
+    <section id="home" hidden>
+      <h1>Your bots</h1>
+      <p id="count" class="hint"></p>
+      <div id="shelf" class="shelf"></div>
+      <button class="link to-stored">What BotShelf stores</button>
+      <button id="forget" class="link">Forget my Cloudflare access</button>
+    </section>
+
+    <section id="add" hidden>
+      <h1>Add a bot</h1>
+      <div class="card">
+        <div class="head"><span id="add-robot"></span><div><h2 id="add-name"></h2><p id="add-about"></p></div></div>
+        <p id="add-stores" class="hint"></p>
+        <button id="create">Create my bot</button>
+        <p class="hint">Telegram creates it for you, and it belongs to you. Good to know: BotShelf's makers could also control a bot that is created this way. We don't do that.</p>
+        <details>
+          <summary>I don't want that to be possible</summary>
+          <p>Create a bot in <a id="botfather" href="https://t.me/BotFather">BotFather</a> and paste its token here.</p>
+          <input id="token" type="password" autocomplete="off" aria-label="Token from BotFather" placeholder="123456:ABC…">
+          <button id="paste" class="quiet">Use this token</button>
+        </details>
+      </div>
+      <p class="hint">You can have the same bot more than once. A free Cloudflare account has room for up to 10 bots.
+        <a id="source" href="https://github.com/opentgbots/app">Source code</a></p>
+    </section>
+
+    <section id="making" class="middle" hidden>
+      <div id="making-robot" class="hop"></div>
+      <h1 id="making-title"></h1>
+      <div class="bar"><div id="bar"></div></div>
+      <ol id="steps"></ol>
+      <p class="hint">Please keep this page open.</p>
+      <button id="retry" hidden>Try again</button>
+    </section>
+
+    <section id="bot" hidden>
+      <div class="middle"><div id="bot-robot"></div><h1 id="bot-name"></h1><p id="bot-line" class="hint"></p></div>
       <button id="open">Open my bot</button>
-      <button id="check" class="quiet">Check code</button>
-      <button id="update" class="quiet">Update</button>
-      <button id="remove" class="quiet">Remove</button>
+      <div class="list">
+        <button id="check">Check code<small>Is it exactly the published code?</small></button>
+        <button id="update">Update<small>Install the newest version. Your data stays.</small></button>
+        <button id="remove" class="danger">Remove<small>Deletes the bot's program and all its data.</small></button>
+      </div>
     </section>
 
-    <p id="status" role="status"></p>
-    <button id="forget" class="quiet" hidden>Forget my Cloudflare access</button>
-    <p class="small"><a id="source" href="https://github.com/opentgbots/app">Source code</a></p>
+    <section id="stored" hidden>
+      <h1>What BotShelf stores</h1>
+      <div id="record"></div>
+    </section>
   </main>
 </body>
 </html>

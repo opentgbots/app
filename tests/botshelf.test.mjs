@@ -2,18 +2,20 @@
 
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { packBotShelf } from '../botshelf/package.mjs';
 import { createAccess } from '../botshelf/page/access.js';
+import { createLetters } from '../botshelf/page/letters.js';
 import { createSend } from '../botshelf/page/send.js';
 import { createVault } from '../botshelf/page/vault.js';
 import { readInitData, readNote, writeNote } from '../botshelf/proof.js';
 import { createServer } from '../botshelf/server.js';
 import { readShared } from '../command/files.mjs';
 import { createInstaller } from '../installer/installer.js';
+import { fakeMailboxes } from './helpers/fake-mailbox.mjs';
 import { ACCOUNT, BOT_TOKEN, CLOUDFLARE_TOKEN, fakeWorld } from './helpers/fake-world.mjs';
 
 const ORIGIN = 'https://otb-botshelf.example.workers.dev';
@@ -32,11 +34,12 @@ function initDataFor(id, { date = now(), token = OUR_TOKEN } = {}) {
 /** A server whose web requests are written down. `answer` decides what the outside world says. */
 function serverWith(answer = () => Response.json({ ok: true, result: {} })) {
   const calls = [];
+  const boxes = { ...env, MAILBOX: fakeMailboxes() };
   const server = createServer({ '/page/index.html': { type: 'text/html', text: 'the page' } }, async (url, options = {}) => {
     calls.push({ url, ...options, sent: options.body && JSON.parse(options.body) });
     return answer(url, options);
   });
-  const visit = (path, options) => server.fetch(new Request(ORIGIN + path, options), env);
+  const visit = (path, options) => server.fetch(new Request(ORIGIN + path, options), boxes);
   /** Ask as the page does. */
   const ask = (path, question, initData = initDataFor(1)) => visit(path, {
     method: 'POST', headers: { 'X-Telegram-Init-Data': initData }, body: JSON.stringify(question),
@@ -72,7 +75,7 @@ test('a note is accepted only unchanged, in time, and for its own purpose', asyn
 
 test('nothing under /api/ works without Telegram\'s proof', async () => {
   const { calls, ask } = serverWith();
-  for (const path of ['/api/new-bot', '/api/bot-token', '/api/sign-in', '/api/cloudflare/accounts', '/api/bot?at=https://otb-a.b.workers.dev']) {
+  for (const path of ['/api/new-bot', '/api/bot-token', '/api/sign-in', '/api/letter', '/api/letter-done', '/api/cloudflare/accounts', '/api/bot?at=https://otb-a.b.workers.dev']) {
     assert.equal((await ask(path, {}, 'user=%7B%22id%22%3A1%7D&hash=00')).status, 400, path);
   }
   assert.deepEqual(calls, []);
@@ -97,6 +100,57 @@ test('whoever creates a bot gets its token, and nobody else does', async () => {
   assert.equal((await ask('/api/bot-token', { note }, initDataFor(2))).status, 400, 'somebody else with the same note');
   assert.equal((await ask('/api/bot-token', { note: 'bot.5.1.9999999999.00' })).status, 400, 'an invented note');
   assert.equal(calls.length, 3, 'Telegram was asked for the token only once');
+});
+
+test('the open page hears of the yes and of the new bot by itself', async () => {
+  const { calls, ask, tell, visit } = serverWith((url) => Response.json({ ok: true, result: url.endsWith('sendMessage') ? { message_id: 77 } : {} }));
+  /** Look into the letter box, as the page does. */
+  const look = async (kind, person = 1) => (await (await ask('/api/letter', { kind }, initDataFor(person))).json()).letter;
+  assert.equal(await look('sign-in'), null);
+
+  const state = await writeNote('sign-in', [1], 60, OUR_TOKEN);
+  await visit(`/back?code=abc&state=${state}`);
+  assert.deepEqual(await look('sign-in'), { code: 'abc', state, message: 77 });
+  assert.equal((await look('sign-in')).code, 'abc', 'looking doesn\'t take the letter out: an answer can get lost on the way');
+  assert.equal(await look('sign-in', 2), null, 'another person has another box');
+  assert.equal(await look('bot'), null);
+  assert.equal(await look('anything'), null);
+
+  await ask('/api/letter-done', { kind: 'sign-in' });
+  assert.equal(await look('sign-in'), null);
+  const last = calls.at(-1);
+  assert.ok(last.url.endsWith('/deleteMessage'), 'the button leaves the chat');
+  assert.deepEqual(last.sent, { chat_id: 1, message_id: 77 });
+
+  await tell({ message: { from: { id: 1 }, chat: { id: 1, type: 'private' }, managed_bot_created: { bot: { id: 5, username: 'a_bot' } } } });
+  assert.deepEqual(await readNote('bot', (await look('bot')).note, OUR_TOKEN), [5, 1]);
+  await ask('/api/new-bot', { name: 'a', username: 'b' });
+  assert.equal(await look('bot'), null, 'a second bot doesn\'t get the letter of the first');
+
+  await visit(`/back?error=access_denied&state=${state}`);
+  assert.equal((await look('sign-in')).refused, true);
+});
+
+test('the page waits for the right letter, through bad connections, until it is told to stop', async () => {
+  const answers = [new Error('offline'), null, { state: 'old' }, { state: 'new' }];
+  let looks = 0;
+  const ask = async () => { const letter = answers[looks]; looks += 1; if (letter instanceof Error) throw letter; return { letter }; };
+  // The short pauses between two looks pass at once, and the long one, for a look that never ends, never comes.
+  const letters = createLetters(ask, (ms) => (ms < 5000 ? Promise.resolve() : new Promise(() => {})));
+  assert.deepEqual(await letters.wait('sign-in', { isRight: ({ state }) => state === 'new', goOn: () => true }), { state: 'new' });
+  assert.equal(looks, 4);
+  assert.equal(await letters.wait('sign-in', { goOn: () => looks < 6 }), null);
+
+  const silent = createLetters(() => new Promise(() => {}), async () => {});
+  assert.equal(await silent.look('bot'), null, 'a request that never ends');
+});
+
+test('nothing that could store something for good is connected to the server', () => {
+  // The page promises this in stored.js. Whoever connects a database here must change that text first.
+  const connected = [...readFileSync(new URL('../botshelf/deploy.mjs', import.meta.url), 'utf8').matchAll(/\{ type: '([a-z_]+)', name:/g)].map(([, type]) => type);
+  assert.deepEqual([...new Set(connected)].sort(), ['durable_object_namespace', 'plain_text', 'secret_text']);
+  // Cloudflare hands the permanent storage to the constructor. Our box has none, so it never even sees it.
+  assert.ok(!/constructor|storage\./.test(readFileSync(new URL('../botshelf/mailbox.js', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')));
 });
 
 test('only Telegram can tell our bot something', async () => {
@@ -204,14 +258,15 @@ test('from "Authorize" back into the chat, then renew and forget', async () => {
   const vault = createVault(telegramWith(safe), memory());
   const access = createAccess({ vault, ask, origin: ORIGIN, send: fakeSignIn() });
 
-  const link = new URL(await access.link());
+  const link = new URL((await access.link()).link);
+  assert.equal((await access.link()).link, link.href, 'an unfinished sign-in is used again');
   const { secret } = JSON.parse(safe.data.get('sign-in'));
   assert.ok(!link.href.includes(secret), 'the link contains only a fingerprint of the random text');
   assert.equal(link.searchParams.get('redirect_uri'), `${ORIGIN}/back`);
 
   // Cloudflare sends the browser to our server, which sends the code into the chat of the right person.
   const page = await (await visit(`/back?code=code&state=${link.searchParams.get('state')}`)).text();
-  assert.match(page, /press .*Continue/);
+  assert.match(page, /goes on by itself/);
   assert.equal(calls[0].sent.chat_id, 1);
   const back = buttonOf(calls[0]).searchParams;
 

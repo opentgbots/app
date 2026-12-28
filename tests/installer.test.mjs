@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { readShared } from '../command/files.mjs';
 import { toAnswer } from '../command/otb.mjs';
 import { CLOUDFLARE, TELEGRAM, createTokenFile, onlyTokenFile, readTokenFile } from '../command/tokens.mjs';
-import { createInstaller, isOlder } from '../installer/installer.js';
+import { createInstaller, isOlder, placeFor } from '../installer/installer.js';
 import { packageBot, sharedVersion, toBase64 } from '../installer/package.js';
 import { UPDATE_TYPES } from '../shared/contract/bot-json.js';
 import { ACCOUNT, BOT_TOKEN, CLOUDFLARE_TOKEN, fakeWorld } from './helpers/fake-world.mjs';
@@ -56,7 +56,7 @@ test('install: the owner gets in, strangers don\'t, and the link works once', as
   assert.equal(await world.open(2, link), 'stranger');
   assert.equal(await world.write(1, 'hello'), 'owner');
   assert.deepEqual(world.heard, ['/start', 'hello']);
-  assert.deepEqual(await installer.list(), [{ id: 'test-bot', version: '1.0.0' }]);
+  assert.deepEqual(await installer.list(), [{ place: 'test-bot', id: 'test-bot', version: '1.0.0', username: 'invented_bot' }]);
 
   // The settings that protect people: no logs, no public old versions, and a secret for Telegram.
   const { settings } = world.programs.get('otb-test-bot');
@@ -184,7 +184,7 @@ test('an update needs no bot token, keeps the owner and asks only new questions'
   await assert.rejects(installer.update(next), (error) => code('answers')(error) && /Which limit\?/.test(error.message));
   await assert.rejects(installer.update(next, { answers: { limit: '5' } }), code('answers')); // a text, not a number
   await assert.rejects(installer.update(next, { answers: { limit: 5, other: 1 } }), code('answers'));
-  assert.deepEqual(await installer.list(), [{ id: 'test-bot', version: '1.9.0' }]); // nothing has changed yet
+  assert.deepEqual(await installer.list(), [{ place: 'test-bot', id: 'test-bot', version: '1.9.0', username: 'invented_bot' }]); // nothing has changed yet
 
   assert.deepEqual(await installer.update(next, { answers: { limit: 5 } }), { from: '1.9.0', to: '1.10.0' });
   assert.equal(await world.write(1, 'hello'), 'owner');
@@ -201,7 +201,7 @@ test('code that Cloudflare refuses leaves the old version running', async () => 
   const broken = bot('1.1.0', [], { 'tgcloud/lib/bad.js': 'BROKEN' });
   await assert.rejects(installer.update(broken), code('bad-bot'));
   assert.equal(await world.write(1, 'hello'), 'owner');
-  assert.deepEqual(await installer.list(), [{ id: 'test-bot', version: '1.0.0' }]);
+  assert.deepEqual(await installer.list(), [{ place: 'test-bot', id: 'test-bot', version: '1.0.0', username: 'invented_bot' }]);
 });
 
 test('check code notices every kind of difference', async () => {
@@ -320,6 +320,40 @@ test('mistakes are explained before anything is created, and never show a token'
     return code('offline')(error);
   });
   assert.throws(() => installerFor(fakeWorld(), { cloudflareToken: 'two words' }), code('cloudflare-token'));
+});
+
+test('the same bot can be installed twice, and each copy has its own life', async () => {
+  const world = fakeWorld();
+  const installer = installerFor(world);
+  const second = world.addBot('second_bot');
+  const places = [BOT_TOKEN, second].map((token) => placeFor('test-bot', token));
+  assert.deepEqual(places, ['test-bot-1000', 'test-bot-2000']);
+  const { link } = await installer.install(bot(), { botToken: BOT_TOKEN, place: places[0] });
+  await installer.install(bot(), { botToken: second, place: places[1] });
+  assert.deepEqual((await installer.list()).map(({ place, id, username }) => [place, id, username]),
+    [['test-bot-1000', 'test-bot', 'invented_bot'], ['test-bot-2000', 'test-bot', 'second_bot']]);
+  assert.equal(await world.open(1, link), 'claimed');
+  assert.equal(await installer.newLink(places[0]), null);
+  assert.match(await installer.newLink(places[1]), /second_bot/, 'the second one has no owner yet');
+
+  assert.deepEqual(await installer.update(bot('1.1.0'), { place: places[1] }), { from: '1.0.0', to: '1.1.0' });
+  assert.equal((await installer.check(bot(), { place: places[0] })).same, true, 'the first one has not changed');
+  await installer.remove(places[1]);
+  assert.equal(await installer.isAwake(places[0]), true);
+  assert.equal(await installer.isAwake(places[1]), false);
+  assert.equal(await world.write(1, 'still there?'), 'owner');
+
+  // One bot can't be updated with the code of another.
+  const stranger = bot();
+  stranger.description = { ...stranger.description, id: 'other-bot' };
+  await assert.rejects(installer.update(stranger, { place: places[0] }), code('not-installed'));
+});
+
+test('a program without a database isn\'t listed as a bot', async () => {
+  // BotShelf itself is such a program. In a test, it can live in the same account.
+  const world = fakeWorld();
+  world.programs.set('otb-botshelf', { name: 'otb-botshelf', subdomain: {}, running: null, versions: [] });
+  assert.deepEqual(await installerFor(world).list(), []);
 });
 
 test('things in the account that aren\'t ours are never touched', async () => {

@@ -28,9 +28,6 @@ export const PREFIX = 'otb-';
  */
 const RUNTIME_DATE = '2026-12-01';
 
-/** Entries per page when asking for a list of programs: the most that Cloudflare allows. */
-const PAGE = 100;
-
 /** Cloudflare's error numbers for "this token is wrong", which don't always come with status 401 or 403. */
 const TOKEN_ERRORS = [6003, 9109, 10000];
 /** Status 403 also means "you have too many programs". That has nothing to do with the token. */
@@ -103,7 +100,7 @@ export function createCloudflare(token, send) {
     return answer.result;
   }
 
-  let account; // the account number, once we know it
+  let account; // the search for the account number. Calls that run at the same time share it
 
   /** Find the account number, so that nobody has to look it up. Our token link makes a token for one account. */
   async function findAccount() {
@@ -117,8 +114,9 @@ export function createCloudflare(token, send) {
 
   /** Make a call inside the account. */
   async function call(method, path, body) {
-    account ??= await findAccount();
-    return request(method, `/accounts/${account}${path}`, body, path);
+    // If the search fails, for example without internet, the next call may try again.
+    account ??= findAccount().catch((error) => { account = undefined; throw error; });
+    return request(method, `/accounts/${await account}${path}`, body, path);
   }
 
   // --- The account's public name ---------------------------------------------------------
@@ -182,14 +180,17 @@ export function createCloudflare(token, send) {
    * @param {{ start: string, modules: Record<string, string>, bindings: object[], tag: string }} version
    *   `start` is the module that runs first. `bindings` are the connections: the database, the secrets, or
    *   "inherit" to take over the ones of the version before. `tag` is a note for ourselves, up to 100 bytes.
-   *   `flags` switches on special behaviour of Cloudflare's runtime; bots don't need any
+   *   `flags` switches on special behaviour of Cloudflare's runtime, and `memory` names the classes that Cloudflare keeps
+   *   in memory between requests ("Durable Objects"). Bots need neither; BotShelf's own server does
    */
-  async function uploadVersion(name, { start, modules, bindings, tag, flags = [] }) {
+  async function uploadVersion(name, { start, modules, bindings, tag, flags = [], memory = [] }) {
     mustBeOurs(name);
     return call('POST', `/workers/workers/${name}/versions?deploy=true`, {
       main_module: start,
       compatibility_date: RUNTIME_DATE,
       ...(flags.length ? { compatibility_flags: flags } : {}),
+      // Must be repeated with every upload; otherwise Cloudflare refuses it. "sqlite" is the only kind in the free plan.
+      ...(memory.length ? { exports: Object.fromEntries(memory.map((one) => [one, { type: 'durable-object', storage: 'sqlite' }])) } : {}),
       bindings,
       annotations: { 'workers/tag': tag },
       modules: Object.entries(modules).map(([moduleName, text]) => ({
@@ -261,21 +262,12 @@ export function createCloudflare(token, send) {
 
   // --- Everything that is ours -----------------------------------------------------------------
 
-  /** The names of all programs and databases that carry our prefix. */
-  async function listOurs() {
-    const programs = [];
-    for (let page = 1; ; page += 1) {
-      const some = await call('GET', `/workers/workers?per_page=${PAGE}&page=${page}`);
-      programs.push(...some);
-      if (some.length < PAGE) break; // the last page isn't full
-    }
-    const databases = await call('GET', '/d1/database?per_page=1000');
-    const ours = (things) => things.map((thing) => thing.name).filter((name) => name.startsWith(PREFIX));
-    return { programs: ours(programs), databases: ours(databases) };
-  }
+  /** The names of all databases that carry our prefix. */
+  const listDatabases = async () => (await call('GET', '/d1/database?per_page=1000'))
+    .map((database) => database.name).filter((name) => name.startsWith(PREFIX));
 
   return {
     addressOf, ensurePublicName, findProgram, ensureProgram, uploadVersion, runningVersion, removeProgram,
-    findDatabase, ensureDatabase, sql, removeDatabase, listOurs,
+    findDatabase, ensureDatabase, sql, removeDatabase, listDatabases,
   };
 }

@@ -2,8 +2,8 @@
  * Shows BotShelf's page in a normal browser, without Telegram, Cloudflare or any token.
  *
  * It is a stage: the page, the server and the installer are the real ones, and the world around them is the stand-in from
- * the tests. Use it to look at the page while changing it. What only Telegram can do, such as its window for creating a
- * bot, doesn't work here. Use the token below instead.
+ * the tests. Use it to look at the page while changing it. Telegram's window for creating a bot always says yes here, and
+ * new bots are slow to wake up, as in reality.
  *
  * Usage: node tests/live/stage.mjs, then open http://localhost:8790
  */
@@ -12,11 +12,12 @@ import { createHmac } from 'node:crypto';
 import { createServer as createWebServer } from 'node:http';
 import { packBotShelf } from '../../botshelf/package.mjs';
 import { createServer } from '../../botshelf/server.js';
+import { fakeMailboxes } from '../helpers/fake-mailbox.mjs';
 import { BOT_TOKEN, CLOUDFLARE_TOKEN, fakeWorld } from '../helpers/fake-world.mjs';
 
 const PORT = 8790;
 const ORIGIN = `http://localhost:${PORT}`;
-const env = { BOT_TOKEN: '99:stage', WEBHOOK_SECRET: 'stage', BOT_USERNAME: 'stage_bot', OAUTH_CLIENT_ID: 'stage' };
+const env = { BOT_TOKEN: '99:stage', WEBHOOK_SECRET: 'stage', BOT_USERNAME: 'stage_bot', OAUTH_CLIENT_ID: 'stage', MAILBOX: fakeMailboxes() };
 const world = fakeWorld();
 
 // A page in a browser would call Telegram and Cloudflare's sign-in directly. Here, both calls come to this program.
@@ -24,13 +25,22 @@ const { files } = packBotShelf();
 files['/page/send.js'].text = files['/page/send.js'].text.replace('return send(address, {', 'return send(`/stage/telegram?at=${encodeURIComponent(address)}`, {');
 files['/page/access.js'].text = files['/page/access.js'].text.replaceAll('https://dash.cloudflare.com/oauth2', '/stage/sign-in');
 
+files['/page/page.js'].text = files['/page/page.js'].text.replace('telegram.requestChat(id, ', 'fetch("/stage/new-bot", { method: "POST" }).then(');
+
+let newest = null; // the token of the bot that was created last
+/** Everything on the internet takes a moment. Without this, one would never see the signs that the page is busy. */
+const moment = () => new Promise((done) => { setTimeout(done, 350); });
+
 /** The bot's messages go to the terminal, because there is no chat. */
 const server = createServer(files, async (url, options) => {
   if (url.endsWith('/sendMessage')) {
     const { text, reply_markup: markup } = JSON.parse(options.body);
     console.log('The bot writes:', text, markup?.inline_keyboard[0][0].web_app.url ?? '');
-    return Response.json({ ok: true, result: {} });
+    return Response.json({ ok: true, result: { message_id: 1 } });
   }
+  if (/savePrepared|deleteMessage/.test(url)) return Response.json({ ok: true, result: { id: 'stage' } });
+  if (url.endsWith('/getManagedBotToken')) return Response.json({ ok: true, result: newest });
+  await moment();
   return world.send(url, options);
 });
 
@@ -39,7 +49,7 @@ function proof() {
   const fields = { auth_date: String(Math.floor(Date.now() / 1000)), user: '{"id":1,"first_name":"Ann"}' };
   const key = createHmac('sha256', 'WebAppData').update(env.BOT_TOKEN).digest();
   const hash = createHmac('sha256', key).update(`auth_date=${fields.auth_date}\nuser=${fields.user}`).digest('hex');
-  return new URLSearchParams({ tgWebAppData: new URLSearchParams({ ...fields, hash }), tgWebAppVersion: '8.0', tgWebAppPlatform: 'stage' });
+  return new URLSearchParams({ tgWebAppData: new URLSearchParams({ ...fields, hash }), tgWebAppVersion: '9.6', tgWebAppPlatform: 'stage' });
 }
 
 /** The parts of the world that only exist on this stage. Returns null for everything else. */
@@ -55,6 +65,20 @@ async function stage(url, body) {
     const read = (value) => { try { return JSON.parse(value); } catch { return value; } };
     const fields = Object.fromEntries([...new URLSearchParams(body)].map(([name, value]) => [name, read(value)]));
     return world.send(url.searchParams.get('at'), { method: 'POST', body: JSON.stringify(fields) });
+  }
+  // Telegram's window for creating a bot: somebody confirms the name after a moment, and Telegram tells our server.
+  if (url.pathname === '/stage/new-bot') {
+    await moment();
+    const username = `hello_${world.otherBots.size + 1}_bot`;
+    newest = world.addBot(username);
+    world.slow = 6;
+    const person = { id: 1 };
+    await server.fetch(new Request(`${ORIGIN}/telegram`, {
+      method: 'POST',
+      headers: { 'X-Telegram-Bot-Api-Secret-Token': env.WEBHOOK_SECRET },
+      body: JSON.stringify({ message: { from: person, chat: { ...person, type: 'private' }, managed_bot_created: { bot: { id: Number(newest.split(':')[0]), username } } } }),
+    }), env);
+    return Response.json(true);
   }
   // "Authorize" always says yes, and comes straight back.
   if (url.pathname === '/stage/sign-in/auth') {
@@ -73,4 +97,4 @@ createWebServer(async (request, response) => {
   const answer = await stage(url, body?.toString()) ?? await server.fetch(new Request(url, { method: request.method, headers: request.headers, body }), env);
   response.writeHead(answer.status, Object.fromEntries(answer.headers));
   response.end(Buffer.from(await answer.arrayBuffer()));
-}).listen(PORT, 'localhost', () => console.log(`Open ${ORIGIN}. The token for "Your bot" is ${BOT_TOKEN}`));
+}).listen(PORT, 'localhost', () => console.log(`Open ${ORIGIN}. A token to paste: ${BOT_TOKEN}`));

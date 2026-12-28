@@ -115,7 +115,9 @@ const actions = {
   async list({ installer }) {
     const bots = await installer.list();
     if (!bots.length) console.log('No bots are installed in this account.');
-    for (const { id, version } of bots) console.log(`${id}  ${version ?? 'incomplete: install it again, or remove it'}`);
+    for (const { place, version, username } of bots) {
+      console.log(`${place}  ${version ? `${version}  @${username}` : 'incomplete: install it again, or remove it'}`);
+    }
   },
 
   async remove({ installer, target, options }) {

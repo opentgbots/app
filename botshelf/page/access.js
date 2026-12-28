@@ -3,7 +3,7 @@
  *
  * How it works (the technique is called OAuth, "authorization code with PKCE"; experiment 8 tried it first):
  *   1. The page makes up a random text and keeps it. It opens Cloudflare's page with only a fingerprint of that text.
- *   2. The person presses "Authorize". Cloudflare gives a short code to our server, which sends it into the chat.
+ *   2. The person presses "Authorize". Cloudflare gives a short code to our server, which passes it on to the page.
  *   3. The page exchanges the code and the random text for the access. Whoever has only the code can't do that. So
  *      even our own server can't use the code that passes through it.
  *
@@ -20,6 +20,9 @@ const REVOKE = 'https://dash.cloudflare.com/oauth2/revoke';
 
 /** Programs, databases, and a refresh token. */
 const SCOPES = 'workers-scripts.write d1.write offline_access';
+
+/** How long an unfinished sign-in must still be valid so that we go on with it, in seconds. It starts with one hour. */
+const ENOUGH_SECONDS = 10 * 60;
 
 /** Write bytes with characters that are allowed in a web address. */
 const toAddressText = (bytes) => btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
@@ -47,17 +50,31 @@ export function createAccess({ vault, ask, origin, send = (...call) => fetch(...
   }
 
   return {
-    /** Prepare the link to Cloudflare's page. */
+    /**
+     * Prepare the link to Cloudflare's page.
+     *
+     * If a sign-in is still unfinished, this returns the same link again. The person may have closed our page while
+     * Cloudflare's page is open, and a new random text would make the code from there worthless.
+     * @returns {Promise<{ link: string, state: string }>} `state` comes back together with the code
+     */
     async link() {
-      const { clientId, state } = await ask('sign-in');
-      const secret = toAddressText(crypto.getRandomValues(new Uint8Array(32)));
-      await vault.set('sign-in', JSON.stringify({ clientId, state, secret }));
+      let started = JSON.parse(await vault.get('sign-in') ?? 'null');
+      // The second last part of "state" says until when our server accepts it, see writeNote in proof.js.
+      if (!started || Number(started.state.split('.').at(-2)) < Date.now() / 1000 + ENOUGH_SECONDS) {
+        started = { ...await ask('sign-in'), secret: toAddressText(crypto.getRandomValues(new Uint8Array(32))) };
+        await vault.set('sign-in', JSON.stringify(started));
+      }
+      const { clientId, state, secret } = started;
       const print = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret)));
-      return `${AUTHORIZE}?${new URLSearchParams({
+      const link = `${AUTHORIZE}?${new URLSearchParams({
         client_id: clientId, redirect_uri: `${origin}/back`, response_type: 'code', scope: SCOPES,
         state, code_challenge: toAddressText(print), code_challenge_method: 'S256',
       })}`;
+      return { link, state };
     },
+
+    /** The person said no on Cloudflare's page. The next link must be a new one. */
+    cancel: () => vault.remove('sign-in'),
 
     /**
      * The person came back with a code.

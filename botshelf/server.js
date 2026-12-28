@@ -1,18 +1,23 @@
 /**
  * BotShelf's server: the bot that people talk to, the page that opens inside Telegram, and the relay.
  *
- * It runs on Cloudflare and has no database. This is the first test version (phase 2, session 5).
+ * It runs on Cloudflare and has no database. What it keeps in memory for a few minutes is explained in mailbox.js. This is
+ * a test version (phase 2, session 5).
  *
  *   GET  /…                  the page and the code it uses
+ *   GET  /version            which upload is running; only the setup script asks
  *   GET  /back               where Cloudflare sends the person after "Authorize"
  *   POST /telegram           what Telegram tells our bot
  *   POST /api/new-bot        prepare Telegram's window for creating a bot
  *   POST /api/bot-token      get the token of the bot that this person has just created
  *   POST /api/sign-in        what the page needs for the link to Cloudflare's "Authorize" page
+ *   POST /api/letter         has the person come back from Cloudflare, or created a bot? See mailbox.js
+ *   POST /api/letter-done    the page has used it: forget it, and take the button out of the chat
  *   any  /api/cloudflare/…   the relay to Cloudflare, see relay.js
  *   any  /api/bot?at=…       the relay to an installed bot
  */
 
+import { mailbox } from './mailbox.js';
 import { readInitData, readNote, writeNote } from './proof.js';
 import { refuse, toBot, toCloudflare } from './relay.js';
 
@@ -36,6 +41,9 @@ const PAGE_RULES = [
   'base-uri \'none\'',
   'form-action \'none\'',
 ].join('; ');
+
+/** What the page may ask the letter box for. */
+const LETTERS = ['sign-in', 'bot'];
 
 const json = (value) => Response.json(value, { headers: { 'Cache-Control': 'no-store' } });
 
@@ -67,6 +75,17 @@ export function createServer(files, send = (...call) => fetch(...call)) {
     reply_markup: { inline_keyboard: [[{ text: button, web_app: { url: `${origin}/?${new URLSearchParams(parameters)}` } }]] },
   });
 
+  /**
+   * Tell the page something that it is waiting for.
+   *
+   * It goes two ways: into the letter box, where the open page finds it at once, and into the chat, behind a button. The
+   * button is for people who have closed the page. When the page has used the letter, it takes the button away again.
+   */
+  async function deliver(env, origin, person, kind, letter, text) {
+    const message = await sendButton(env, origin, person, text, 'Continue', letter).catch(() => null);
+    await mailbox(env, person, kind, 'PUT', { ...letter, message: message?.message_id });
+  }
+
   // --- What Telegram tells our bot -----------------------------------------------------------------------
 
   async function hear(request, env, origin) {
@@ -80,7 +99,7 @@ export function createServer(files, send = (...call) => fetch(...call)) {
       // inside the button, because we have no database.
       const { bot } = message.managed_bot_created;
       const note = await writeNote('bot', [bot.id, message.from.id], NOTE_SECONDS, env.BOT_TOKEN);
-      await sendButton(env, origin, message.from.id, `@${bot.username} is yours. It can't do anything yet.`, 'Continue', { note });
+      await deliver(env, origin, message.from.id, 'bot', { note }, `@${bot.username} is yours. It can't do anything yet.`);
     } else if (message?.chat.type === 'private') {
       await sendButton(env, origin, message.chat.id, 'Pick a bot, and get your own private copy of it.', 'Open BotShelf');
     } else if (change) {
@@ -97,26 +116,31 @@ export function createServer(files, send = (...call) => fetch(...call)) {
   /**
    * After "Authorize", Cloudflare sends the person's browser here, with a short code in the address.
    *
-   * The browser isn't Telegram, so the page that waits for the code can't see it. We send the code there as a button in
-   * the chat. That is safe: the code is worth nothing without a random text that never left the page (see page/access.js).
+   * The browser isn't Telegram, so the page that waits for the code can't see it. We pass the code on. That is safe: the
+   * code is worth nothing without a random text that never left the page (see page/access.js).
    */
   async function comeBack(url, env, origin) {
     const state = url.searchParams.get('state');
     // The note in "state" was written for one person. So nobody can send a stranger's code into someone else's chat.
     const [person] = await readNote('sign-in', state, env.BOT_TOKEN) ?? [];
-    let text = 'This link has expired. Please go back to Telegram and start again.';
+    let title = 'This link has expired';
+    let text = 'Please go back to Telegram and start again.';
     if (person && url.searchParams.get('code')) {
-      await sendButton(env, origin, person, 'Cloudflare said yes.', 'Continue', { code: url.searchParams.get('code'), state });
-      text = 'Done. Go back to Telegram and press "Continue".';
+      await deliver(env, origin, person, 'sign-in', { code: url.searchParams.get('code'), state }, 'Cloudflare said yes.');
+      title = 'Done';
+      text = 'Go back to Telegram. BotShelf goes on by itself.';
     } else if (person) {
-      text = 'You didn\'t allow it, so nothing has changed. You can go back to Telegram.';
+      await mailbox(env, person, 'sign-in', 'PUT', { refused: true, state });
+      title = 'Nothing has changed';
+      text = 'You didn\'t allow it. You can go back to Telegram.';
     }
-    // This page runs no code at all, so the strictest rule fits.
-    return new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
-<title>BotShelf</title><h1>${escape(text)}</h1><p><a href="https://t.me/${escape(env.BOT_USERNAME)}">Open Telegram</a></p>`, {
+    // This page runs no code at all, so the rule allows nothing but our own style sheet.
+    return new Response(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>BotShelf</title><link rel="stylesheet" href="/page/page.css"><main class="middle"><h1>${escape(title)}</h1><p>${escape(text)}</p>
+<a class="button" href="https://t.me/${escape(env.BOT_USERNAME)}">Back to Telegram</a></main></html>`, {
       headers: {
         'Content-Type': 'text/html; charset=utf-8',
-        'Content-Security-Policy': 'default-src \'none\'',
+        'Content-Security-Policy': 'default-src \'none\'; style-src \'self\'',
         'Cache-Control': 'no-store',
         // The address of this page contains the code, so it isn't passed on to the next page.
         'Referrer-Policy': 'no-referrer',
@@ -138,6 +162,8 @@ export function createServer(files, send = (...call) => fetch(...call)) {
 
     if (url.pathname === '/api/new-bot') {
       const { name, username } = await request.json();
+      // A letter about an earlier bot may still be there. The page must not mistake it for the new one.
+      await mailbox(env, person.id, 'bot', 'DELETE');
       // Telegram keeps the button for this one person, and the page opens it by its number.
       const { id } = await telegram(env, 'savePreparedKeyboardButton', {
         user_id: person.id,
@@ -151,6 +177,17 @@ export function createServer(files, send = (...call) => fetch(...call)) {
       // The note alone isn't enough: somebody could have forwarded it. The person must be the one it was written for.
       if (!bot || owner !== person.id) return refuse('This button has expired. Please create the bot again.');
       return json({ token: await telegram(env, 'getManagedBotToken', { user_id: bot }) });
+    }
+    if (url.pathname === '/api/letter') {
+      const { kind } = await request.json();
+      return json({ letter: LETTERS.includes(kind) ? await mailbox(env, person.id, kind, 'GET') : null });
+    }
+    if (url.pathname === '/api/letter-done') {
+      const { kind } = await request.json();
+      const letter = LETTERS.includes(kind) ? await mailbox(env, person.id, kind, 'DELETE') : null;
+      // The button in the chat has done its duty. If it can't be deleted, it does no harm: it opens the page.
+      if (letter?.message) await telegram(env, 'deleteMessage', { chat_id: person.id, message_id: letter.message }).catch(() => {});
+      return json({});
     }
     if (url.pathname === '/api/sign-in') {
       return json({
@@ -167,6 +204,7 @@ export function createServer(files, send = (...call) => fetch(...call)) {
       const url = new URL(request.url);
       try {
         if (url.pathname === '/telegram' && request.method === 'POST') return await hear(request, env, url.origin);
+        if (url.pathname === '/version') return new Response(env.VERSION, { headers: { 'Cache-Control': 'no-store' } });
         if (url.pathname === '/back') return await comeBack(url, env, url.origin);
         if (url.pathname.startsWith('/api/')) return await api(request, url, env);
       } catch (error) {

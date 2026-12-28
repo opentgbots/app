@@ -109,7 +109,7 @@ async function links({ id, check, connection, installerWith, installer, bot, wri
     check(`the connection breaks at the ${change}`, await codeOf(install()), 'offline');
     connection.breakAt = null;
     if (change === 'program') {
-      check('a half installed bot is listed as incomplete', (await installer.list()).find((one) => one.id === id)?.version, null);
+      check('a half installed bot is listed as incomplete', (await installer.list()).find((one) => one.place === id)?.version, null);
     }
   }
   const { link: old } = await install(installerWith({ linkSeconds: -10 }));
@@ -171,7 +171,7 @@ async function play(name, scene) {
   }
   the.connection.breakAt = null;
   await clear();
-  the.check('nothing of this scene is left', (await the.installer.list()).some(({ id }) => id === the.id), false);
+  the.check('nothing of this scene is left', (await the.installer.list()).some(({ place }) => place === the.id), false);
   console.log(redact(`\n${name}, ${Math.round((Date.now() - started) / 1000)} seconds\n${the.lines.join('\n')}`));
   return the.failed();
 }

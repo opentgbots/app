@@ -87,6 +87,7 @@ async function install() {
   say('ok  registered at Cloudflare for the "Authorize" page');
 
   const webhookSecret = randomBytes(32).toString('hex');
+  const version = randomBytes(8).toString('hex');
   await cloudflare.uploadVersion(NAME, {
     start: START,
     modules: packBotShelf().modules,
@@ -95,14 +96,18 @@ async function install() {
       { type: 'secret_text', name: 'WEBHOOK_SECRET', text: webhookSecret },
       { type: 'plain_text', name: 'BOT_USERNAME', text: username },
       { type: 'plain_text', name: 'OAUTH_CLIENT_ID', text: clientId },
+      { type: 'plain_text', name: 'VERSION', text: version },
+      { type: 'durable_object_namespace', name: 'MAILBOX', class_name: 'Mailbox' }, // see mailbox.js
     ],
+    memory: ['Mailbox'],
     tag: 'botshelf test',
     // In the test, BotShelf and the bots it installs share one account. Without this, Cloudflare doesn't let one of them
     // call the public address of the other.
     flags: ['global_fetch_strictly_public'],
   });
-  // The page consists of many files, and a single missing one breaks it. So the address must be reliable.
-  if (!await waitUntilSteady(async () => (await fetch(`${origin}/page/page.js`)).ok)) {
+  // The page consists of many files, and a single missing or old one breaks it. For some seconds, a part of Cloudflare's
+  // data centres still answers with the version before. So all of them must name the version that we have just uploaded.
+  if (!await waitUntilSteady(async () => await (await fetch(`${origin}/version`)).text() === version)) {
     throw new Error('The page doesn\'t answer reliably yet. Run this again in a few minutes.');
   }
   say('ok  the page is online');

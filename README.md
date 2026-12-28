@@ -4,6 +4,7 @@
 
 OpenTgBots is a free, open-source way for people who never code to install Telegram bots into their own accounts, without
 leaving Telegram. A bot and its data live in its owner's hosting account, and we store no tokens, messages or data.
+[The full record](botshelf/page/stored.js) of what BotShelf keeps, passes on and could do is also shown inside BotShelf.
 
 **In development.** [BotShelf](botshelf), the Telegram bot that guides people through this, is a first test version. What
 works today is the installer behind it, as a command for a computer. With the command, tokens go only to Telegram and to

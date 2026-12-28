@@ -1,167 +1,395 @@
 /**
- * The page that opens inside Telegram. It guides one person through installing one bot, Hello World.
+ * The page that opens inside Telegram: the shelf with the person's bots, and everything one can do with them.
  *
- * All the work happens here, on the person's phone: the page runs the same installer as the command for computers.
- * This is a test version. It is plain on purpose, and it shows a bit more about what happens than people need.
+ * All the work happens here, on the person's phone: the page runs the same installer as the command for computers. This is
+ * a test version, so there is only one bot to pick, Hello World.
  */
 
-import { createInstaller } from '/installer/installer.js';
+import { createInstaller, isOlder, placeFor } from '/installer/installer.js';
 import { createAccess } from './access.js';
+import { createLetters } from './letters.js';
+import { robot } from './robot.js';
 import { createSend } from './send.js';
+import { RECORD } from './stored.js';
 import { createVault } from './vault.js';
 
 const telegram = window.Telegram.WebApp;
 const { ask, forInstaller } = createSend(telegram.initData);
 const vault = createVault(telegram, window.sessionStorage);
 const access = createAccess({ vault, ask, origin: window.location.origin });
+const letters = createLetters(ask);
+
+/** The parts of the page. Exactly one is visible. */
+const PARTS = ['loading', 'access', 'waiting', 'home', 'add', 'making', 'bot', 'stored'];
+/** From here, "Back" leads to the shelf. While something is being installed, there is no way back. */
+const WITH_BACK = ['add', 'bot', 'stored'];
+
+/** The steps of an install in the installer's order, in words for people. */
+const STEPS = {
+  'telegram-checked': 'Look at your new bot',
+  database: 'Make a place for its data',
+  program: 'Make a place for its program',
+  uploaded: 'Upload the bot',
+  address: 'Wait until it wakes up. This can take two minutes',
+  connected: 'Connect it to Telegram',
+};
+
+let bot; // the bot to pick from the shelf's catalogue: its description and its code
+let shared; // the code that every bot gets from us
+let accessToken = null; // the access to Cloudflare. It lives only here, and is gone when the page closes
+let signIn = null; // the prepared link to Cloudflare's page
+let bots = []; // the person's bots, as the installer lists them
+let chosen = null; // the bot whose page is open
+let visible = 'loading';
+const links = new Map(); // place -> the one-time link that makes the person the owner
+
+// --- Showing things ----------------------------------------------------------------------------------------------
 
 /** Find a part of the page by its id. */
 const part = (id) => document.getElementById(id);
-const show = (id, visible) => { part(id).hidden = !visible; };
-/** Tell the person what is going on. `textContent` never treats a text as code, wherever it comes from. */
-const say = (text) => { part('status').textContent = text; };
 
-/** What the installer reports, in words for people. */
-const STEPS = {
-  'telegram-checked': 'Your bot is ready to be filled…',
-  database: 'A place for its data is ready…',
-  program: 'A place for its program is ready…',
-  uploaded: 'The bot is uploaded. Waiting until it wakes up. The first time, this can take two minutes…',
-  address: 'It is awake…',
-  connected: 'It is connected to Telegram.',
-  disconnected: 'It is disconnected from Telegram…',
-  deleted: 'Everything is deleted.',
-};
+/** Make an element with a text. `textContent` never treats a text as code, wherever it comes from. */
+function make(tag, text, look = '') {
+  const element = document.createElement(tag);
+  element.textContent = text;
+  element.className = look;
+  return element;
+}
 
-let bot; // the bot from the shelf: its description and its code
-let shared; // the code that every bot gets from us
-let accessToken = null; // the access to Cloudflare. It lives only here, and is gone when the page closes
-let botToken = null; // the same for the token of the new bot
-let installed = false;
-let link = null; // the one-time link that makes the person the owner
+/** Tell the person something. `look` is '', 'good' or 'bad'. An empty text takes the message away. */
+function say(text, look = '') {
+  part('status').textContent = text;
+  part('status').className = look;
+  part('status').hidden = !text;
+  if (text) window.scrollTo(0, 0); // the message is at the top
+}
 
-/** Make an installer with the current access. */
-const installer = () => createInstaller({
-  cloudflareToken: accessToken, shared, send: forInstaller, onStep: (step) => say(STEPS[step]),
-});
+/** Telegram's own "Back" button, at the top of its window. Computers and old versions get one inside the page. */
+const nativeBack = ['ios', 'android'].includes(telegram.platform) && telegram.isVersionAtLeast('6.1');
 
-/** Show the steps that come next, and hide the others. */
-function refresh() {
-  show('step-access', !accessToken);
-  show('step-bot', accessToken && !installed && !botToken);
-  show('step-install', accessToken && !installed && botToken);
-  show('installed', accessToken && installed);
-  show('forget', accessToken);
-  part('install-text').textContent = `This puts ${bot.description.name} into your bot.`;
+/** Show one part and hide all others. */
+function show(id) {
+  visible = id;
+  for (const one of PARTS) part(one).hidden = one !== id;
+  const back = WITH_BACK.includes(id);
+  if (nativeBack) telegram.BackButton[back ? 'show' : 'hide']();
+  part('back').hidden = nativeBack || !back;
+  window.scrollTo(0, 0);
+}
+
+let running = 0; // so many pieces of work are going on
+/** Move the bar at the top while some work is going on. */
+async function busy(work) {
+  running += 1;
+  document.body.setAttribute('aria-busy', 'true');
+  try {
+    return await work();
+  } finally {
+    running -= 1;
+    document.body.setAttribute('aria-busy', String(running > 0));
+  }
 }
 
 /**
- * Connect a button with some work. While it runs, no button can be pressed, and if it fails, the person sees why.
- * The messages of our own errors never contain a token.
+ * Connect a button with some work. While it runs, no button can be pressed, this one shows a turning ring, and if the work
+ * fails, the person sees why. The messages of our own errors never contain a token.
  */
 function onPress(id, work) {
-  part(id).addEventListener('click', async () => {
-    const buttons = document.querySelectorAll('button');
+  part(id).addEventListener('click', () => busy(async () => {
+    const buttons = [...document.querySelectorAll('button')].filter((button) => !button.disabled);
     for (const button of buttons) button.disabled = true;
+    part(id).classList.add('working');
+    say('');
     try {
       await work();
     } catch (error) {
-      say(error.message);
-      // This token doesn't work, or its bot is busy elsewhere. Forget it, so that the page offers step 2 again.
-      if (['bot-token', 'bot-in-use'].includes(error.code)) botToken = null;
-      if (error.code === 'cloudflare-token') {
-        // The access lasts only an hour. Usually we can renew it, and the person just presses the button again.
-        accessToken = await access.renew().catch(() => null);
-        if (accessToken) say('Please press the button again.');
-        else signIn = await access.link().catch(() => signIn);
-      }
+      say(error.message, 'bad');
     } finally {
       for (const button of buttons) button.disabled = false;
-      refresh();
+      part(id).classList.remove('working');
     }
-  });
+  }));
 }
 
-// --- The buttons ---------------------------------------------------------------------------------------------
+// --- The access to Cloudflare ----------------------------------------------------------------------------------------
 
-/** The link to Cloudflare's page is prepared early: phones open a new window only directly after a press. */
-let signIn = null;
-onPress('allow', async () => {
-  // Pressing twice opens the same link again. A new one would make the first one worthless, and the person may already
-  // be looking at it.
-  telegram.openLink(signIn);
-  say('Press "Authorize" on Cloudflare\'s page. Then come back, close this page and press "Continue" in the chat.');
-});
+/** Show the first page, with a fresh link. It is prepared early: phones open a new window only directly after a press. */
+async function askForAccess() {
+  accessToken = null;
+  signIn = await access.link();
+  show('access');
+}
+
+/**
+ * Do something in the person's Cloudflare account.
+ *
+ * The access lasts only an hour. If it has ended, we renew it and try once more. The person notices nothing.
+ * @param {(installer: object) => Promise<any>} work
+ * @param {(step: string) => void} [onStep]
+ */
+async function inAccount(work, onStep) {
+  const attempt = () => work(createInstaller({ cloudflareToken: accessToken, shared, send: forInstaller, onStep }));
+  try {
+    return await attempt();
+  } catch (error) {
+    if (error.code !== 'cloudflare-token') throw error;
+    accessToken = await access.renew();
+    if (accessToken) return attempt();
+    await askForAccess();
+    throw new Error('Cloudflare wants to ask you again. Please press "Continue to Cloudflare".');
+  }
+}
+
+/** Use the code that Cloudflare gave us for the person's yes. */
+async function useCode({ code, state }) {
+  accessToken = await access.finish(code, state);
+  if (accessToken) letters.done('sign-in');
+  return accessToken;
+}
+
+let waiting = 0; // counts how often we began to wait, so that an earlier waiting notices that it is over
+/** Open Cloudflare's page, and go on as soon as the person has said yes there. */
+function goToCloudflare() {
+  telegram.openLink(signIn.link);
+  if (visible === 'waiting') return; // pressed again: we are already waiting
+  show('waiting');
+  const { state } = signIn;
+  waiting += 1;
+  const mine = waiting;
+  letters.wait('sign-in', {
+    isRight: (letter) => letter.state === state,
+    goOn: () => visible === 'waiting' && waiting === mine,
+  }).then((letter) => letter && busy(async () => {
+    show('loading');
+    if (letter.refused) {
+      letters.done('sign-in');
+      await access.cancel();
+      await askForAccess();
+      say('You didn\'t allow it, so nothing has changed.');
+    } else if (await useCode(letter)) {
+      await openShelf();
+    } else {
+      await askForAccess();
+      say('That didn\'t work. Please try again.', 'bad');
+    }
+  })).catch(async (error) => { await askForAccess().catch(() => {}); say(error.message, 'bad'); });
+}
+for (const id of ['allow', 'again']) part(id).addEventListener('click', () => { say(''); goToCloudflare(); });
+part('stop').addEventListener('click', () => show('access'));
+
+// --- The shelf ---------------------------------------------------------------------------------------------------------
+
+/** One place on the shelf. */
+function placeOnShelf({ place, username, version }) {
+  const button = document.createElement('button');
+  const state = make('small', version ? 'Looking…' : 'Not finished', `state ${version ? '' : 'bad'}`);
+  button.append(robot(place), make('strong', version ? `@${username}` : 'Unfinished bot'), state);
+  button.addEventListener('click', () => openBot(place));
+  // Ask the bot itself whether it is running. The shelf is already visible meanwhile.
+  if (version) {
+    inAccount((installer) => installer.isAwake(place)).catch(() => false).then((awake) => {
+      state.textContent = awake ? 'Running' : 'Not answering';
+      state.className = `state ${awake ? 'good' : 'bad'}`;
+    });
+  }
+  const wrap = document.createElement('div');
+  wrap.append(button);
+  return wrap;
+}
+
+/** Show the shelf with the bots that we know of. */
+function showShelf() {
+  const plus = document.createElement('button');
+  plus.append(make('span', '+', 'plus'), make('strong', 'Add a bot'), make('small', bots.length ? 'There is room for more' : 'Your shelf is still empty'));
+  plus.addEventListener('click', () => { say(''); show('add'); });
+  const last = document.createElement('div');
+  last.append(plus);
+  part('shelf').replaceChildren(...bots.map(placeOnShelf), last);
+  part('count').textContent = { 0: 'Nothing here yet. Add your first bot.', 1: 'You have one bot. Tap it to see more.' }[bots.length]
+    ?? `You have ${bots.length} bots. Tap one to see more.`;
+  show('home');
+}
+
+/** Look into the person's account for bots, then show the shelf. */
+async function openShelf() {
+  bots = await inAccount((installer) => installer.list());
+  showShelf();
+}
+
+/** Show the page of one bot. */
+function openBot(place) {
+  say('');
+  chosen = bots.find((one) => one.place === place);
+  const { username, version, id } = chosen;
+  const newer = version && id === bot.description.id && isOlder(version, bot.description.version);
+  part('bot-robot').replaceChildren(robot(place));
+  part('bot-name').textContent = version ? `@${username}` : 'Unfinished bot';
+  part('bot-line').textContent = version ? `${bot.description.name}, version ${version}${newer ? `. Version ${bot.description.version} is available` : ''}`
+    : 'Its installation or removal stopped halfway. Remove it, then add it again.';
+  for (const one of ['open', 'check', 'update']) part(one).hidden = !version;
+  show('bot');
+}
+
+function goBack() {
+  say('');
+  // "What BotShelf stores" can also be opened before there is any access.
+  if (accessToken) showShelf();
+  else show('access');
+}
+part('back').addEventListener('click', goBack);
+if (nativeBack) telegram.BackButton.onClick(goBack);
+
+// --- Adding a bot --------------------------------------------------------------------------------------------------------
+
+/** Show the progress page. `now` is the step that is going on; everything before it is ready. */
+function showProgress(title, now) {
+  const names = Object.keys(STEPS);
+  const at = names.indexOf(now);
+  part('making-title').textContent = title;
+  part('steps').replaceChildren(...names.map((name, i) => make('li', STEPS[name], { [-1]: 'ready', 0: 'now' }[Math.sign(i - at)] ?? '')));
+  // First jump to what is really done. Then creep towards the end of this step, so that the bar never stands still. Only
+  // the waiting step is long enough to see that.
+  const bar = part('bar');
+  bar.className = '';
+  bar.style.width = `${(at / names.length) * 100}%`;
+  setTimeout(() => {
+    if (bar.className) return;
+    bar.className = 'slow';
+    bar.style.width = `${((at + 0.9) / names.length) * 100}%`;
+  }, 1200);
+}
+
+let again = null; // what "Try again" does
+/**
+ * Install the bot into a new Telegram bot, and open its page afterwards.
+ * @param {string} botToken
+ * @param {boolean} [fromLetter] the bot was created here. Its button in the chat stays until everything has worked
+ */
+async function installWith(botToken, fromLetter = false) {
+  const place = placeFor(bot.description.id, botToken);
+  const names = Object.keys(STEPS);
+  part('making-robot').replaceChildren(robot(place));
+  part('retry').hidden = true;
+  part('making').classList.remove('stopped');
+  const title = 'Your bot is moving in';
+  showProgress(title, names[0]);
+  show('making');
+  if (telegram.isVersionAtLeast('6.2')) telegram.enableClosingConfirmation(); // "Do you really want to close this?"
+  try {
+    const { username, link } = await inAccount((installer) => installer.install(bot, { botToken, place }),
+      (step) => showProgress(title, names[names.indexOf(step) + 1]));
+    if (link) links.set(place, link);
+    if (fromLetter) letters.done('bot');
+    bots = [...bots.filter((one) => one.place !== place), { place, id: bot.description.id, version: bot.description.version, username }];
+    openBot(place);
+    say('Your bot is ready. Open it and press "Start". You become its owner.', 'good');
+  } catch (error) {
+    // This token doesn't work, or its bot is busy elsewhere. Trying again wouldn't help, another bot does.
+    if (['bot-token', 'bot-in-use'].includes(error.code)) show('add');
+    else if (visible === 'making') {
+      part('retry').hidden = false; // it goes on where it stopped
+      part('making').classList.add('stopped');
+    }
+    again = () => installWith(botToken, fromLetter);
+    throw error;
+  } finally {
+    if (telegram.isVersionAtLeast('6.2')) telegram.disableClosingConfirmation();
+  }
+}
+onPress('retry', () => again());
 
 onPress('create', async () => {
   if (!telegram.isVersionAtLeast('9.6')) {
-    say('Your Telegram is too old for this. Update it, or use a token from BotFather.');
-    return;
+    throw new Error('Your Telegram is too old for this. Update it, or use a token from BotFather below.');
   }
-  // Bot names are unique in all of Telegram, so we suggest one with a random end. The person can change it.
+  // Bot names are unique in all of Telegram, so we suggest one with a random end. The person can change it. Telegram allows
+  // 32 characters, and no dashes.
   const random = [...crypto.getRandomValues(new Uint8Array(3))].map((byte) => byte.toString(16).padStart(2, '0')).join('');
-  const { id } = await ask('new-bot', { name: bot.description.name, username: `hello_${random}_bot` });
-  say('Telegram opens a window. Confirm the name there.');
-  const sent = await new Promise((done) => { telegram.requestChat(id, done); });
-  if (sent) telegram.close(); // back to the chat, where the bot is just sending the button "Continue"
-  else say('No bot was created.');
+  const username = `${bot.description.id.replaceAll('-', '_').slice(0, 18)}_${random}_bot`;
+  const { id } = await ask('new-bot', { name: bot.description.name, username });
+  // Two things tell us how it went: Telegram's window says that it was closed, and the letter says that there is a bot.
+  // Telegram's documentation isn't clear about what the window reports, so only the letter counts. After the window has
+  // closed without success, we still look for a few seconds.
+  let until = Date.now() + 5 * 60_000;
+  telegram.requestChat(id, (sent) => { until = Date.now() + (sent ? 30_000 : 4_000); });
+  const letter = await letters.wait('bot', { goOn: () => Date.now() < until });
+  if (!letter) throw new Error('No bot was created. If you did create one, press "Continue" in the chat.');
+  await installWith((await ask('bot-token', { note: letter.note })).token, true);
 });
 
 onPress('paste', async () => {
-  botToken = part('token').value.trim();
+  const token = part('token').value.trim();
   part('token').value = '';
-  say('');
+  await installWith(token);
 });
 
-onPress('install', async () => {
-  ({ link } = await installer().install(bot, { botToken }));
-  botToken = null; // the bot has it now, and the page doesn't need it any more
-  installed = true;
-  say('Done. Now open your bot.');
-});
+// --- One bot --------------------------------------------------------------------------------------------------------------
 
 onPress('open', async () => {
-  link ??= await installer().newLink(bot.description.id);
-  if (link) telegram.openTelegramLink(link);
-  else say('You are already the owner of this bot. You find it in your chats.');
+  const { place, username } = chosen;
+  if (!links.has(place)) links.set(place, await inAccount((installer) => installer.newLink(place)));
+  // Without a link, the bot already has its owner, and we simply open the chat.
+  telegram.openTelegramLink(links.get(place) ?? `https://t.me/${username}`);
+  links.delete(place); // it works only once
 });
 
 onPress('check', async () => {
-  const { same, version, differences } = await installer().check(bot);
-  say(same ? `Version ${version} is exactly the published code.`
-    : `Not the published code: ${differences.map(({ file, problem }) => `${file} (${problem})`).join(', ')}`);
+  const { same, version, differences } = await inAccount((installer) => installer.check(bot, { place: chosen.place }));
+  if (same) say(`Version ${version} is exactly the published code.`, 'good');
+  else say(`Not the published code: ${differences.map(({ file, problem }) => `${file} (${problem})`).join(', ')}`, 'bad');
 });
 
 onPress('update', async () => {
-  const { from, to } = await installer().update(bot);
-  say(from === to ? `Version ${to} is installed again.` : `Updated from ${from} to ${to}.`);
+  const { from, to } = await inAccount((installer) => installer.update(bot, { place: chosen.place }));
+  chosen.version = to;
+  openBot(chosen.place);
+  say(from === to ? `Version ${to} is the newest one. It is installed again.` : `Updated from ${from} to ${to}.`, 'good');
 });
 
 onPress('remove', async () => {
-  const sure = await new Promise((done) => { telegram.showConfirm('Delete the bot\'s program and all its data?', done); });
+  const sure = await new Promise((done) => { telegram.showConfirm('Delete this bot\'s program and all its data? This can\'t be undone.', done); });
   if (!sure) return;
-  const { telegram: result } = await installer().remove(bot.description.id);
-  installed = false;
-  link = null;
-  say(result === 'failed' ? 'Deleted, but Telegram couldn\'t be told.' : 'Deleted. The empty bot stays in BotFather until you delete it there.');
+  const { telegram: result } = await inAccount((installer) => installer.remove(chosen.place));
+  links.delete(chosen.place);
+  await openShelf();
+  say(result === 'failed' ? 'Deleted, but Telegram couldn\'t be told. That does no harm.'
+    : 'Deleted. The empty bot stays in Telegram until you delete it in BotFather.', 'good');
 });
+
+// --- Access and record ---------------------------------------------------------------------------------------------------
 
 onPress('forget', async () => {
   const ended = await access.forget();
-  accessToken = null;
-  signIn = await access.link();
-  say(ended ? 'Cloudflare has ended BotShelf\'s access. Your bot goes on working.'
-    : 'This phone has forgotten the access, but Cloudflare didn\'t confirm. You can end it in your Cloudflare profile.');
+  await askForAccess();
+  say(ended ? 'Cloudflare has ended BotShelf\'s access. Your bots go on working.'
+    : 'This phone has forgotten the access, but Cloudflare didn\'t confirm. You can end it in your Cloudflare profile.', ended ? 'good' : 'bad');
 });
+
+for (const { title, lines } of RECORD) {
+  const list = document.createElement('ul');
+  list.append(...lines.map((line) => make('li', line)));
+  part('record').append(make('h2', title), list);
+}
+for (const button of document.querySelectorAll('.to-stored')) button.addEventListener('click', () => { say(''); show('stored'); });
 
 /** Links to Telegram open inside Telegram, all others in the browser. */
 for (const [id, open] of [['botfather', 'openTelegramLink'], ['source', 'openLink']]) {
   part(id).addEventListener('click', (event) => { event.preventDefault(); telegram[open](part(id).href); });
 }
 
-// --- Start ------------------------------------------------------------------------------------------------------
+// --- Start ------------------------------------------------------------------------------------------------------------------
 
-/** Read what the address of the page brings along: a note about a new bot, or a code from Cloudflare. */
+/** Get the access to Cloudflare without asking the person, if there is any way. */
+async function enter(address) {
+  // The button "Continue" in the chat brings the code along.
+  if (address.has('code') && await useCode({ code: address.get('code'), state: address.get('state') })) return;
+  accessToken = await access.renew();
+  if (accessToken) return;
+  // The person may have said yes while our page was closed, and then opened it without that button.
+  const letter = await letters.look('sign-in');
+  if (letter?.code) await useCode(letter);
+}
+
 async function start() {
   telegram.ready(); // tells Telegram to hide its loading picture
   telegram.expand();
@@ -169,23 +397,35 @@ async function start() {
   // A code or a note in the address is used once. Take it out, so that reloading the page doesn't use it again.
   window.history.replaceState(null, '', '/');
 
-  [bot, shared] = await Promise.all(['/files/hello-world.json', '/files/shared.json'].map((path) => fetch(path).then((file) => file.json())));
-  part('name').textContent = bot.description.name;
-  part('about').textContent = bot.description.description;
-  part('stores').textContent = `It stores: ${bot.description.stores.join(' ')}`;
+  // Both take a moment, so they happen at the same time.
+  [[bot, shared]] = await Promise.all([
+    Promise.all(['/files/hello-world.json', '/files/shared.json'].map((path) => fetch(path).then((file) => file.json()))),
+    enter(address),
+  ]);
+  part('add-robot').replaceChildren(robot(bot.description.id));
+  part('add-name').textContent = bot.description.name;
+  part('add-about').textContent = bot.description.description;
+  part('add-stores').textContent = `It stores: ${bot.description.stores.join(' ')}`;
 
-  // Without a code, or with one that no longer works, the access that this phone has saved may still do.
-  if (address.has('code')) accessToken = await access.finish(address.get('code'), address.get('state'));
-  accessToken ??= await access.renew();
-  if (accessToken) {
-    // Is the bot already there? A bot without a version is only half installed, and installing it again repairs that.
-    installed = (await installer().list()).some(({ id, version }) => id === bot.description.id && version);
-  } else {
-    signIn = await access.link();
+  if (!accessToken) {
+    await askForAccess();
+    if (!await vault.isSafe()) say('This Telegram has no safe place for your access. You will have to allow it again next time.');
+    return;
   }
-  if (address.has('note') && !installed) ({ token: botToken } = await ask('bot-token', { note: address.get('note') }));
-  say(await vault.isSafe() ? '' : 'This Telegram has no safe place for your access. You will have to allow it again next time.');
-  refresh();
+  // The other button "Continue" brings a note about a new bot along. An old button for a bot that has already moved in
+  // does nothing.
+  const note = address.get('note');
+  if (note) {
+    const { token } = await ask('bot-token', { note });
+    await openShelf();
+    if (!bots.some(({ place, version }) => version && place === placeFor(bot.description.id, token))) await installWith(token, true);
+    return;
+  }
+  await openShelf();
 }
 
-start().catch((error) => say(error.message));
+busy(start).catch(async (error) => {
+  // Something to press must always be there. With an access, that is the shelf, unless an install is showing "Try again".
+  if (visible === 'loading') await (accessToken ? openShelf() : askForAccess()).catch(() => {});
+  say(error.message, 'bad');
+});

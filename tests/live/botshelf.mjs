@@ -3,7 +3,7 @@
  *
  *   node tests/live/botshelf.mjs
  *
- * It changes nothing, and it prints no address and no token. What it can't check are Telegram's own windows, such as
+ * It leaves nothing behind, and it prints no address and no token. What it can't check are Telegram's own windows, such as
  * the one that creates a bot. Those need a real person with a phone.
  */
 
@@ -76,8 +76,19 @@ await Promise.all([
   },
 
   async function signIn() {
-    const { clientId, state } = await (await ask('/api/sign-in', { method: 'POST', body: '{}' })).json();
+    const post = async (path, question = {}) => (await ask(path, { method: 'POST', body: JSON.stringify(question) })).json();
+    const { clientId, state } = await post('/api/sign-in');
     check('it hands out the start of a sign-in', clientId && state);
+
+    // Play the browser that comes back from Cloudflare, and then the page that waits for it inside Telegram. The button in
+    // the chat can't be sent, because person 1 is invented. The page must hear of the code all the same.
+    const back = await (await fetch(`${origin}/back?${new URLSearchParams({ code: 'invented', state })}`)).text();
+    check('the way back tells the person what to do', back.includes('goes on by itself'));
+    const { letter } = await post('/api/letter', { kind: 'sign-in' });
+    check('the open page hears of the code by itself', letter?.code === 'invented' && letter.state === state, JSON.stringify(letter));
+    await post('/api/letter-done', { kind: 'sign-in' });
+    check('after that, the code is forgotten', (await post('/api/letter', { kind: 'sign-in' })).letter === null);
+
     // An invented code. Cloudflare must refuse it, but in a way that our page is allowed to read. A browser hides the
     // answer from the page unless Cloudflare names the page's address in this header.
     const answer = await fetch('https://dash.cloudflare.com/oauth2/token', {

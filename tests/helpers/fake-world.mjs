@@ -31,6 +31,7 @@ export function fakeWorld() {
     webhook: {}, // what Telegram was told with setWebhook
     revoked: false, // true: Telegram no longer knows the bot token
     botToken: BOT_TOKEN, // the token that Telegram accepts; BotFather can replace it
+    otherBots: new Map(), // token -> { id, username, webhook }: more bots of the same person, see addBot
     heard: [], // the texts that reached the bot's own function
     calls: [], // every web request, as "METHOD address"
     slow: 0, // so many requests to a public address fail before it works
@@ -43,12 +44,15 @@ export function fakeWorld() {
   function telegram(url, options) {
     const [, token, method] = url.match(/bot([^/]+)\/(\w+)$/);
     const parameters = options.body ? JSON.parse(options.body) : {};
-    if (world.revoked || token !== world.botToken) return Response.json({ ok: false, error_code: 401, description: 'Unauthorized' });
+    const other = world.otherBots.get(token);
+    // Every bot has its own connection. The first one keeps it in world.webhook, where many tests look for it.
+    const it = other ?? { id: 1000, username: 'invented_bot', get webhook() { return world.webhook; }, set webhook(value) { world.webhook = value; } };
+    if (!other && (world.revoked || token !== world.botToken)) return Response.json({ ok: false, error_code: 401, description: 'Unauthorized' });
     const answers = {
-      getMe: () => ({ id: 1000, is_bot: true, username: 'invented_bot' }),
-      getWebhookInfo: () => ({ url: world.webhook.url ?? '', pending_update_count: 0 }),
-      setWebhook: () => { world.webhook = parameters; return true; },
-      deleteWebhook: () => { world.webhook = {}; return true; },
+      getMe: () => ({ id: it.id, is_bot: true, username: it.username }),
+      getWebhookInfo: () => ({ url: it.webhook.url ?? '', pending_update_count: 0 }),
+      setWebhook: () => { it.webhook = parameters; return true; },
+      deleteWebhook: () => { it.webhook = {}; return true; },
       sendMessage: () => ({ message_id: 1 }),
     };
     return Response.json({ ok: true, result: answers[method]() });
@@ -168,5 +172,12 @@ export function fakeWorld() {
   /** Play a person who opens an owner link. */
   const open = (person, link) => write(person, `/start ${new URL(link).searchParams.get('start')}`);
 
-  return Object.assign(world, { send, write, open });
+  /** Make one more bot at Telegram. Returns its token. */
+  function addBot(username) {
+    const id = 2000 + world.otherBots.size;
+    world.otherBots.set(`${id}:bot-token-for-tests`, { id, username, webhook: {} });
+    return `${id}:bot-token-for-tests`;
+  }
+
+  return Object.assign(world, { send, write, open, addBot });
 }

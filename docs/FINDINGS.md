@@ -274,5 +274,27 @@ outside. It refuses strangers, passes calls on to Cloudflare and to nobody else,
 - **One bot can't do two jobs.** We reused the old test bot, which still ran Hello World. That installation had to go first:
   a bot delivers its messages to one address only, and BotShelf would have found Hello World "already installed".
 
-Still to try on a phone: creating a bot with one tap, "Authorize", the whole install, and what BotShelf can still do after
-the owner has revoked the new bot's token.
+### The first time on an iPhone (28 December 2026)
+
+The owner of the project pressed "Authorize", got a bot, installed Hello World and removed a bot, all inside Telegram. A friend
+tried as well, and couldn't get in.
+
+- **A friend is locked out until we have a web domain.** After signing in, Cloudflare told the friend: "This is a private
+  application and can only be authorized by members of the developer's account". That is the rule we knew from experiment 8,
+  now seen in practice. Cloudflare offers a "Retry" button there that can't help.
+- **People come back to the page, not to the chat.** After "Authorize", Telegram shows our page, which was still open and still
+  asked for the access. The button in the chat was hidden behind it. The page now goes on by itself: the server keeps the code
+  in memory for up to three minutes, and the page fetches it. The same happens after creating a bot.
+- **That needs no database.** Cloudflare's Durable Objects can hold something in memory only. In a test, a text was still there
+  after 40 seconds, because a running clock keeps the object awake. Uploads must name the class in `exports` every time; an
+  upload without it was refused with error 100402.
+- **A page without a sign of life looks broken.** Opening it takes a few seconds, in which it showed nothing. On the iPhone, the
+  menu appeared only after a touch. We couldn't repeat that on a computer. The page now shows from the first moment that it is
+  busy, and new parts fade in, which should also make the phone draw them. **To be confirmed on the iPhone.**
+- **One account can hold several bots, also of the same kind.** Each copy gets a name with the number of its Telegram bot.
+  Cloudflare's free plan allows 10 databases, so about 10 bots.
+- **Right after an update, some data centres still answer with the old version.** Our own check stumbled over this. The setup
+  script now waits until everybody names the new version.
+
+Still to try on a phone: the improved page, "Update" and "Forget", and what BotShelf can still do after the owner has revoked the
+new bot's token.
