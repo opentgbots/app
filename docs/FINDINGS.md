@@ -491,5 +491,6 @@ documentation of Bot API 10.5.
 - **Cloudflare sometimes refuses the connection for its reports** right after an install. The live test now tries again. It can also
   run single parts, for example `npm run test:bots -- info form`.
 
-Not tested yet: real forwarded messages and the button on a phone. In particular, the documentation doesn't say in so many words that
-a message forwarded from a group names only its writer and not the group.
+**Tried by the owner on a phone (28 December 2026):** they installed the bot from the page and reported that everything looks like it
+is working. They didn't report the single steps. So one point stays open: the documentation doesn't say in so many words that a
+message forwarded from a group names only its writer and not the group.
