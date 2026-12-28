@@ -1,5 +1,6 @@
 /**
- * The complete record of what Open-Source Bots stores, sees and can do. The page shows exactly this text.
+ * The complete record of what Open-Source Bots stores, sees and can do. The page shows exactly this text, and so does the
+ * privacy policy, see privacy.js.
  *
  * This is the only copy. Whoever changes what the server keeps or passes on must change this list in the same step. A test
  * compares it with the server's connections: nothing may be connected that could store something for good.
@@ -23,20 +24,21 @@ export const RECORD = [
       'Your access to Cloudflare, with everything that this page does there. Cloudflare doesn\'t let a page do this alone.',
       'If you pasted a key from Cloudflare, that key. With "Authorize", what passes through ends after an hour. A pasted key works until you delete it at Cloudflare.',
       'Your bot\'s token, while the bot is being installed.',
-      'What you write to Open-Source Bots in the chat. We don\'t read it; we only answer with a button.',
+      'Who you are on Telegram: your number, name, username, language and photo. Telegram sends this along. We use only the number.',
+      'What you write to Open-Source Bots in the chat. Our server only looks whether it says "/privacy", and answers.',
     ],
   },
   {
     title: 'With others',
     lines: [
       'Telegram keeps your chat with Open-Source Bots, as it keeps every chat.',
-      'Our server runs at Cloudflare too. As every host does, Cloudflare sees that somebody has visited it.',
+      'Our server runs at Cloudflare too. As every host does, Cloudflare sees visits, with your internet address and the time. It may also note a code computed from your Telegram number. It shows us how many requests there were. We have switched off the logs that would show us more.',
     ],
   },
   {
     title: 'On your phone',
     lines: [
-      'Your key to Cloudflare, in Telegram\'s safe storage. "Forget my Cloudflare access" deletes it there.',
+      'Your key to Cloudflare, in Telegram\'s safe storage. "Forget my Cloudflare access" deletes it there. If your Telegram has no safe storage, the key is gone when you close the page.',
       'After "Authorize", this also ends the access at Cloudflare. A key that you pasted has to be deleted at Cloudflare too.',
     ],
   },

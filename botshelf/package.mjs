@@ -32,7 +32,7 @@ export function packBotShelf(helloWorld = here('../../hello-world')) {
   const modules = {
     [START]: 'import { createServer } from \'./server.js\';\nimport files from \'./files.js\';\nexport { Mailbox } from \'./mailbox.js\';\nexport default createServer(files);\n',
     'files.js': `export default ${JSON.stringify(files)};\n`,
-    ...Object.fromEntries(['server.js', 'mailbox.js', 'proof.js', 'relay.js'].map((name) => [name, readFileSync(here(name), 'utf8')])),
+    ...Object.fromEntries(['server.js', 'mailbox.js', 'proof.js', 'relay.js', 'page/privacy.js', 'page/stored.js'].map((name) => [name, readFileSync(here(name), 'utf8')])),
   };
   return { files, modules };
 }

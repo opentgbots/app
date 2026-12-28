@@ -120,6 +120,12 @@ await Promise.all([
     }
   },
 
+  async function privacy() {
+    const page = await (await fetch(`${origin}/privacy`)).text();
+    check('everybody can read the privacy policy', page.includes('Privacy policy') && page.includes('On our side, for good: nothing'));
+    check('the chat has the commands /start and /privacy', (await telegram('getMyCommands')).map(({ command }) => command).join() === 'start,privacy');
+  },
+
   async function signIn() {
     const post = async (path, question = {}) => (await ask(path, { method: 'POST', body: JSON.stringify(question) })).json();
     const { clientId, state } = await post('/api/sign-in');

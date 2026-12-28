@@ -14,7 +14,9 @@ fixes.
 
 ## What we promise
 
-- Tokens go only to Telegram and Cloudflare, never to us. There is no server of ours.
+- With the command, tokens go only to Telegram and Cloudflare, never to us.
+- With the bot, they pass through our server while they are used, and it keeps none of them. The
+  [full record](botshelf/page/stored.js) says what else passes through, and what we could do.
 - Tokens never appear in what the installer prints, not even in error messages.
 - A bot accepts only messages that come from Telegram, and only its owner reaches the bot's own code.
 - In the Cloudflare account, the installer changes only programs and databases whose names start with `otb-`. If the account

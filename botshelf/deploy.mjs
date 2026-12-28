@@ -15,6 +15,7 @@
  * References:
  *   https://core.telegram.org/bots/api#setmysettings
  *   https://core.telegram.org/bots/api#setmyname
+ *   https://core.telegram.org/bots/api#setmycommands
  *   https://developers.cloudflare.com/fundamentals/oauth/create-an-oauth-client/
  */
 
@@ -129,6 +130,11 @@ async function install() {
   for (const [method, field, text] of TEXTS) {
     if ((await telegram(`getMy${method}`))[field] !== text) await telegram(`setMy${method}`, { [field]: text });
   }
+  // The menu that appears when somebody types "/" in the chat.
+  await telegram('setMyCommands', { commands: [
+    { command: 'start', description: 'Open your Bot Shelf' },
+    { command: 'privacy', description: 'What happens to your data' },
+  ] });
   say('ok  Telegram knows where to find it, and what it is called');
 
   // Creating bots for people has to be switched on. Telegram documents a call for that; BotFather is the other way.

@@ -88,6 +88,8 @@ summary { padding: .5rem 0; color: var(--link); cursor: pointer; }
 .list button + button { border-top: 1px solid color-mix(in srgb, var(--text) 10%, transparent); }
 .list small { display: block; font-size: .85rem; font-weight: 400; color: var(--hint); }
 .list .danger { color: var(--danger); }
+/* Long web addresses in the privacy policy may break anywhere. Otherwise they make the page wider than a phone. */
+#record { overflow-wrap: anywhere; }
 #record h2 { margin-top: 1.5rem; }
 
 /* --- The shelf: two bots stand next to each other on one board --- */

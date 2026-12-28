@@ -9,7 +9,9 @@ import { test } from 'node:test';
 import { packBotShelf } from '../botshelf/package.mjs';
 import { createAccess } from '../botshelf/page/access.js';
 import { createLetters } from '../botshelf/page/letters.js';
+import { POLICY } from '../botshelf/page/privacy.js';
 import { createSend } from '../botshelf/page/send.js';
+import { RECORD } from '../botshelf/page/stored.js';
 import { createVault } from '../botshelf/page/vault.js';
 import { readInitData, readNote, writeNote } from '../botshelf/proof.js';
 import { createServer } from '../botshelf/server.js';
@@ -152,6 +154,22 @@ test('nothing that could store something for good is connected to the server', (
   assert.deepEqual([...new Set(connected)].sort(), ['durable_object_namespace', 'plain_text', 'secret_text']);
   // Cloudflare hands the permanent storage to the constructor. Our box has none, so it never even sees it.
   assert.ok(!/constructor|storage\./.test(readFileSync(new URL('../botshelf/mailbox.js', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')));
+});
+
+test('everybody can read the privacy policy, and it contains the whole record of what we store', async () => {
+  const { calls, visit, tell } = serverWith();
+  const response = await visit('/privacy');
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('Content-Security-Policy'), /^default-src 'none'/);
+  const html = await response.text();
+  // Undo the safe way of writing special characters, and take the links away.
+  const text = html.replace(/<[^>]+>/g, '').replace(/&#(\d+);/g, (_, number) => String.fromCharCode(number));
+  for (const { title, lines } of [...RECORD, ...POLICY]) for (const line of [title, ...lines]) assert.ok(text.includes(line), line);
+  for (const [, address] of html.matchAll(/href="(https[^"]+)"/g)) assert.doesNotMatch(address, /[.,]$/, 'a full stop is not part of a link');
+  assert.ok(!html.includes('<script') && !text.includes('BotShelf'));
+
+  await tell({ message: { chat: { id: 1, type: 'private' }, text: '/privacy' } });
+  assert.ok(calls[0].sent.text.includes(`${ORIGIN}/privacy`));
 });
 
 test('only Telegram can tell our bot something', async () => {

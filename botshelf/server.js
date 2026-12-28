@@ -9,6 +9,7 @@
  *
  *   GET  /…                  the page and the code it uses
  *   GET  /version            which upload is running; only the setup script asks
+ *   GET  /privacy            our privacy policy, for every browser
  *   GET  /back               where Cloudflare sends the person after "Authorize"
  *   POST /telegram           what Telegram tells our bot
  *   POST /api/new-bot        prepare Telegram's window for creating a bot
@@ -21,6 +22,7 @@
  */
 
 import { mailbox } from './mailbox.js';
+import { POLICY, VERSION } from './page/privacy.js';
 import { readInitData, readNote, writeNote } from './proof.js';
 import { refuse, toBot, toCloudflare } from './relay.js';
 
@@ -52,6 +54,30 @@ const json = (value) => Response.json(value, { headers: { 'Cache-Control': 'no-s
 
 /** Make a text safe to put into a web page: characters with a special meaning there are written differently. */
 const escape = (text) => text.replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
+
+/**
+ * A simple page for a normal browser, outside Telegram. It runs no code at all, so its rule allows nothing but our own style
+ * sheet.
+ * @param {string} title a plain text
+ * @param {string} content safe HTML: everything in it that isn't ours has been through `escape`
+ */
+const plainPage = (title, content, look = '') => new Response(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>${escape(title)} · Open-Source Bots</title><link rel="stylesheet" href="/page/page.css"><main class="${look}"><h1>${escape(title)}</h1>${content}</main></html>`, {
+  headers: {
+    'Content-Type': 'text/html; charset=utf-8',
+    'Content-Security-Policy': 'default-src \'none\'; style-src \'self\'',
+    'Cache-Control': 'no-store',
+    // An address of ours can contain a code, see `comeBack`. So it isn't passed on to the next page.
+    'Referrer-Policy': 'no-referrer',
+  },
+});
+
+/** One line of the policy as HTML. Web addresses in it become links; a full stop after an address isn't part of it. */
+const policyLine = (line) => `<li>${escape(line).replace(/https:\/\/[^\s]+[^\s.]/g, (address) => `<a href="${address}">${address}</a>`)}</li>`;
+
+/** The privacy policy. It is the same for everybody, so it is put together only once. */
+const POLICY_HTML = `<p class="hint">Open-Source Bots, version of ${escape(VERSION)}</p><div id="record">${
+  POLICY.map(({ title, lines }) => `<h2>${escape(title)}</h2><ul>${lines.map(policyLine).join('')}</ul>`).join('')}</div>`;
 
 /**
  * @param {Record<string, { type: string, text: string }>} files the page's files by address, for example "/page/page.js"
@@ -103,6 +129,9 @@ export function createServer(files, send = (...call) => fetch(...call)) {
       const { bot } = message.managed_bot_created;
       const note = await writeNote('bot', [bot.id, message.from.id], NOTE_SECONDS, env.BOT_TOKEN);
       await deliver(env, origin, message.from.id, 'bot', { note }, `@${bot.username} is yours. It can't do anything yet.`);
+    } else if (message?.chat.type === 'private' && message.text?.startsWith('/privacy')) {
+      // The address is written out, so that it can also be copied, for example for BotFather.
+      await telegram(env, 'sendMessage', { chat_id: message.chat.id, text: `What happens to your data: ${origin}/privacy` });
     } else if (message?.chat.type === 'private') {
       await sendButton(env, origin, message.chat.id, 'Pick a bot, and get your own private copy of it.', 'Open Bot Shelf');
     } else if (change) {
@@ -137,18 +166,7 @@ export function createServer(files, send = (...call) => fetch(...call)) {
       title = 'Nothing has changed';
       text = 'You didn\'t allow it. You can go back to Telegram.';
     }
-    // This page runs no code at all, so the rule allows nothing but our own style sheet.
-    return new Response(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
-<title>Open-Source Bots</title><link rel="stylesheet" href="/page/page.css"><main class="middle"><h1>${escape(title)}</h1><p>${escape(text)}</p>
-<a class="button" href="https://t.me/${escape(env.BOT_USERNAME)}">Back to Telegram</a></main></html>`, {
-      headers: {
-        'Content-Type': 'text/html; charset=utf-8',
-        'Content-Security-Policy': 'default-src \'none\'; style-src \'self\'',
-        'Cache-Control': 'no-store',
-        // The address of this page contains the code, so it isn't passed on to the next page.
-        'Referrer-Policy': 'no-referrer',
-      },
-    });
+    return plainPage(title, `<p>${escape(text)}</p><a class="button" href="https://t.me/${escape(env.BOT_USERNAME)}">Back to Telegram</a>`, 'middle');
   }
 
   // --- What our page asks for -----------------------------------------------------------------------------------
@@ -208,6 +226,7 @@ export function createServer(files, send = (...call) => fetch(...call)) {
       try {
         if (url.pathname === '/telegram' && request.method === 'POST') return await hear(request, env, url.origin);
         if (url.pathname === '/version') return new Response(env.VERSION, { headers: { 'Cache-Control': 'no-store' } });
+        if (url.pathname === '/privacy') return plainPage('Privacy policy', POLICY_HTML);
         if (url.pathname === '/back') return await comeBack(url, env, url.origin);
         if (url.pathname.startsWith('/api/')) return await api(request, url, env);
       } catch (error) {

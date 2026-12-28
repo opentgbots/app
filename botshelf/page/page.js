@@ -432,6 +432,9 @@ for (const { title, lines } of RECORD) {
 }
 for (const button of document.querySelectorAll('.to-stored')) button.addEventListener('click', () => { say(''); show('stored'); });
 
+/** The policy is a page of its own, for the browser, so that people can also read it before they open Telegram. */
+for (const button of document.querySelectorAll('.to-privacy')) button.addEventListener('click', () => telegram.openLink(`${window.location.origin}/privacy`));
+
 /** Links to Telegram open inside Telegram, all others in the browser. */
 for (const [id, open] of [['botfather', 'openTelegramLink'], ['source', 'openLink']]) {
   part(id).addEventListener('click', (event) => { event.preventDefault(); telegram[open](part(id).href); });

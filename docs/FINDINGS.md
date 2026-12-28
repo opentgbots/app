@@ -327,4 +327,10 @@ calls it a "key".
 shelf would have said "Not answering". It now asks up to 30 times, and one good answer is enough. The comparison with the
 published code was right every time, because it doesn't use the bot's address.
 
+**The privacy policy** is a plain page at the address `/privacy`, made from the same record as "What we store". Telegram asks for
+a policy that is easy to reach and says what is stored, how and why. If a bot has none, Telegram's standard text applies, and
+that one doesn't mention tokens passing through a server. The address has to be entered in BotFather by hand: we found no call for
+it in the Bot API. While writing it, we noticed that the record had left out the name, language and photo that Telegram sends
+along.
+
 Updating BotShelf no longer needs the token with the permission "OAuth Client Write".
