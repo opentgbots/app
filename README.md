@@ -30,15 +30,25 @@ byte. Removing a bot deletes its program and its data from your account.
 | `botshelf/` | Open-Source Bots: the Telegram bot, the page that opens in it, and a small server |
 | `shared/contract/` | [The bot contract](shared/contract/CONTRACT.md): what a bot must look like, and a checker |
 | `shared/adapter/` | Makes bots written for Telegram Serverless run on Cloudflare |
-| `shared/access/` | Lets only the owner use a bot |
+| `shared/access/` | Lets only the owner use a bot, and the groups to which the owner adds it |
 | `experiments/` | The first experiments, kept as they were |
 | `tests/` | Tests for all of this |
-| `docs/` | [How to install a bot](docs/INSTALL.md) and [what we found out](docs/FINDINGS.md) |
+| `docs/` | [How to install a bot](docs/INSTALL.md), [how to run the master bot](docs/MASTER-BOT.md) and [what we found out](docs/FINDINGS.md) |
 
 [Hello World](https://github.com/opentgbots/hello-world) is the reference bot and the template for new ones.
 [QR Code](https://github.com/opentgbots/qr-code) turns a link into a QR code, and is the first bot that sends files.
 [Message Info](https://github.com/opentgbots/message-info) shows what Telegram tells a bot about the writer of a message.
 [Pictures to PDF](https://github.com/opentgbots/pictures-to-pdf) turns pictures into one PDF, and is the first bot that receives files.
+
+## Run the master bot yourself
+
+The master bot is the one that people open in Telegram to get their own bots. You can run your own copy, in a free Cloudflare account.
+[The guide](docs/MASTER-BOT.md) explains every step. In short:
+
+1. Create a bot with [@BotFather](https://t.me/BotFather).
+2. Make the token file with `node command/otb.mjs prepare`, and put the bot's token in it, in the line `MASTER_BOT_TOKEN=`.
+3. Add the two Cloudflare tokens that the guide names.
+4. Run `node botshelf/deploy.mjs`. Run it again whenever the code or the token changes.
 
 ## Tests
 

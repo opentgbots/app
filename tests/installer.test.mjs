@@ -68,6 +68,36 @@ test('install: the owner gets in, strangers don\'t, and the link works once', as
   assert.equal(world.webhook.drop_pending_updates, true);
 });
 
+test('a bot for groups gets its settings at Telegram, and all others keep theirs', async () => {
+  const world = fakeWorld();
+  await installerFor(world).install(bot(), { botToken: BOT_TOKEN });
+  assert.equal(world.settings, null);
+  assert.ok(!world.programs.get('otb-test-bot').running.texts['start.js'].includes('groups'));
+
+  // The same bot, now for groups. Installing again with the token is the way to get there.
+  const forGroups = (version, extra) => {
+    const one = bot(version, [], extra);
+    Object.assign(one.description, { contract: 3, access: ['owner', 'group'] });
+    return one;
+  };
+  await installerFor(world).install(forGroups('1.1.0'), { botToken: BOT_TOKEN });
+  assert.deepEqual(world.settings, { can_join_groups: true, can_read_all_group_messages: false, supports_inline_queries: false });
+  const typing = { 'tgcloud/handlers/inline_query.js': 'export default () => {};' };
+  const { link } = await installerFor(world).install(forGroups('1.2.0', typing), { botToken: BOT_TOKEN });
+  assert.equal(world.settings.supports_inline_queries, true);
+  await assert.rejects(installerFor(world).install(bot('1.3.0', [], typing), { botToken: BOT_TOKEN }), code('bad-bot'));
+
+  // And it works: a stranger can't add it, the owner can, and both still hold after an update.
+  const add = (person) => world.deliver({ from: { id: person }, chat: { id: -5, type: 'group' }, new_chat_members: [{ id: 1000 }] });
+  assert.equal(await world.open(1, link), 'claimed');
+  assert.equal(await add(2), 'unwanted');
+  assert.deepEqual(world.left, [-5]);
+  assert.equal(await add(1), 'member');
+  await installerFor(world).update(forGroups('1.3.0', typing));
+  assert.equal(await world.deliver({ text: 'hi all', from: { id: 2 }, chat: { id: -5, type: 'group' } }), 'member');
+  assert.deepEqual(world.heard, ['/start', 'added to group -5', 'hi all']);
+});
+
 test('Telegram hears of a new address only after five good answers in a row', async () => {
   const world = fakeWorld();
   let visits = 0;
@@ -474,11 +504,12 @@ test('the token file is private, is never overwritten, and its values are blacke
     const file = join(folder, 'new', 'tokens.env');
     assert.equal(createTokenFile(file), true);
     assert.equal(statSync(file).mode & 0o777, 0o600);
-    assert.throws(() => readTokenFile(file).get(TELEGRAM), /is empty/);
+    assert.throws(() => readTokenFile(file).get(TELEGRAM), /is missing or empty/);
     writeFileSync(file, `${CLOUDFLARE} = "abc-def"\n${TELEGRAM}=1:xyz\n`);
     assert.equal(createTokenFile(file), false);
     const tokens = readTokenFile(file);
     assert.deepEqual([tokens.get(CLOUDFLARE), tokens.get(TELEGRAM)], ['abc-def', '1:xyz']);
+    assert.deepEqual(tokens.names(), [CLOUDFLARE, TELEGRAM]);
     assert.equal(tokens.redact('a 1:xyz b abc-def'), `a [${TELEGRAM}] b [${CLOUDFLARE}]`);
   } finally {
     rmSync(folder, { recursive: true });

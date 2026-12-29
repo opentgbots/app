@@ -4,7 +4,7 @@
  * The local tests use a stand-in for Cloudflare. This one shows that the real one behaves the same. It plays
  * Telegram itself, with an invented bot token, so no real person or bot is involved. It removes everything again.
  *
- * There are three scenes. Each has its own bot, so they don't disturb each other and run at the same time.
+ * There are four scenes. Each has its own bot, so they don't disturb each other and run at the same time.
  *
  * Usage: npm run test:installer   (needs the token file, see docs/INSTALL.md)
  */
@@ -47,7 +47,7 @@ function stage(id) {
     if (url.startsWith('https://api.telegram.org/')) {
       const method = url.split('/').at(-1);
       if (method === 'setWebhook') webhook = JSON.parse(options.body);
-      const result = { getMe: { id: 1, username: 'invented_bot' }, getWebhookInfo: { url: webhook.url ?? '' }, setWebhook: true }[method];
+      const result = { getMe: { id: 1, username: 'invented_bot' }, getWebhookInfo: { url: webhook.url ?? '' }, setWebhook: true, setMySettings: true }[method];
       return Response.json({ ok: true, result });
     }
     const answer = await fetch(url, options);
@@ -78,25 +78,30 @@ export default async function () { await kv.incr(name); }`,
 
   let updates = 0;
   /** Play Telegram: deliver a message from a person. Returns the bot's verdict, such as "owner". */
-  async function write(person, text, repeat = 10) {
+  const write = (person, text) => deliver({ message: { text, from: { id: person }, chat: { id: person, type: 'private' } } });
+  /** Play Telegram: deliver anything, for example a button press. */
+  async function deliver(update, repeat = 10) {
     updates += 1;
     const answer = await fetch(webhook.url, {
       method: 'POST',
       headers: { 'X-Telegram-Bot-Api-Secret-Token': webhook.secret_token, 'User-Agent': 'otb-test/1.0' },
-      body: JSON.stringify({ update_id: updates, message: { text, from: { id: person }, chat: { id: person, type: 'private' } } }),
+      body: JSON.stringify({ update_id: updates, ...update }),
     });
-    // Right after an upload, some of Cloudflare's computers still have the old secret. Telegram tries again
-    // then, and so do we.
-    if (answer.status === 403 && repeat > 0) {
+    const verdict = await answer.text();
+    // Right after an upload, some of Cloudflare's data centres still have the old secret (403), or don't know the address (404) or the
+    // program (Cloudflare's error 1104) yet. The bot hasn't run then. Telegram tries again, and so do we. Any other error counts.
+    const isTooEarly = [403, 404].includes(answer.status) || (answer.status === 500 && verdict.includes('Script not found'));
+    if (isTooEarly && repeat > 0) {
       await new Promise((done) => { setTimeout(done, 1000); });
-      return write(person, text, repeat - 1);
+      updates -= 1; // Telegram repeats a message with the same number
+      return deliver(update, repeat - 1);
     }
-    return answer.text();
+    return verdict;
   }
   /** Play a person who opens an owner link. */
   const open = (person, link) => write(person, `/start ${new URL(link).searchParams.get('start')}`);
 
-  return { id, lines, check, connection, installerWith, installer: installerWith(), bot, write, open, failed: () => failures };
+  return { id, lines, check, connection, installerWith, installer: installerWith(), bot, write, deliver, open, failed: () => failures };
 }
 
 const question = { id: 'limit', label: 'Limit?', type: 'number', default: null, secret: false };
@@ -158,6 +163,45 @@ async function removal({ id, check, connection, installer, bot, write, open }) {
   check('removal with a token that Telegram refuses', await installer.remove(id), { telegram: 'failed', reason: 'Unauthorized' });
 }
 
+/** A bot in groups: who gets in, and does it stay that way when the group gets a new number, and after an update? */
+async function groups({ check, installer, bot, write, deliver, open }) {
+  const forGroups = (version) => {
+    const one = bot(version, { 'tgcloud/handlers/inline_query.js': 'export default async () => {};', 'tgcloud/handlers/callback_query.js': 'export default async () => {};' });
+    Object.assign(one.description, { contract: 3, access: ['owner', 'group'] });
+    return one;
+  };
+  const [HOME, BIG] = [{ id: -5, type: 'group' }, { id: -1009007199254, type: 'supergroup' }]; // a number as long as Telegram's
+  const say = (person, chat, more = {}) => deliver({ message: { text: 'x', from: { id: person }, chat, date: Math.floor(Date.now() / 1000), ...more } });
+  const press = (person, message, instance) => deliver({ callback_query: { id: 'c', from: { id: person }, message, chat_instance: instance, data: 'x' } });
+  const type = (person) => deliver({ inline_query: { id: 'q', from: { id: person }, query: '20 Pizza' } });
+  const added = { new_chat_members: [{ id: 1 }] }; // the number of the invented bot
+
+  const { link } = await installer.install(forGroups('1.0.0'), { botToken: BOT_TOKEN });
+  check('the link works', await open(1, link), 'claimed');
+  check('a stranger can\'t add the bot', await say(2, HOME, added), 'unwanted');
+  check('that group stays closed, also for the owner', await say(1, HOME), 'ignored');
+  check('the owner adds it', await say(1, HOME, added), 'member');
+  check('before a friend has used the bot, they can\'t type behind its name', await type(2), 'ignored');
+  check('a friend writes', await say(2, HOME), 'member');
+  check('a friend types behind its name', await type(2), 'member');
+  check('a stranger types behind its name', await type(3), 'ignored');
+  check('an old unseen message is refused', await say(2, HOME, { ephemeral_message_id: 4, date: 1_700_000_000 }), 'ignored');
+  check('in a private chat, the friend is a stranger', await write(2, 'hello'), 'stranger');
+  check('a button', await press(2, { chat: HOME }, 'home'), 'member');
+  check('a button without a group, from somebody new', await press(4, undefined, 'home'), 'member');
+  check('the same in another chat', await press(5, undefined, 'elsewhere'), 'ignored');
+  check('the group becomes a supergroup', await say(1, HOME, { migrate_to_chat_id: BIG.id }), 'ignored');
+  check('the new number is open', await say(2, BIG), 'member');
+  check('the old one isn\'t', await say(2, HOME), 'ignored');
+  check('update', await installer.update(forGroups('1.1.0')), { from: '1.0.0', to: '1.1.0' });
+  check('after the update, the group is still open', await say(2, BIG), 'member');
+  check('the installed code is identical', (await installer.check(forGroups('1.1.0'))).same, true);
+  check('the friend leaves', await say(2, BIG, { left_chat_member: { id: 2 } }), 'member');
+  check('now they can\'t type behind its name any more', await type(2), 'ignored');
+  check('the bot is removed', await say(1, BIG, { left_chat_member: { id: 1 } }), 'ignored');
+  check('the group is closed', await say(1, BIG), 'ignored');
+}
+
 /** Play one scene from start to end, clean up, and print its results. Returns the number of failures. */
 async function play(name, scene) {
   const started = Date.now();
@@ -176,7 +220,7 @@ async function play(name, scene) {
   return the.failed();
 }
 
-const failures = await Promise.all([play('links', links), play('updating', updating), play('removal', removal)]);
+const failures = await Promise.all([play('links', links), play('updating', updating), play('removal', removal), play('groups', groups)]);
 const sum = failures.reduce((a, b) => a + b, 0);
 console.log(sum ? `\n${sum} FAILED` : '\nAll passed');
 process.exitCode = sum ? 1 : 0;

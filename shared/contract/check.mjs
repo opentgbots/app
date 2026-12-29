@@ -12,7 +12,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, posix, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
-import { CONTRACT, SDK_NAMES, UPDATE_TYPES, checkDescription, isKnownContract } from './bot-json.js';
+import { CONTRACT, SDK_NAMES, UPDATE_TYPES, checkDescription, isKnownContract, worksInGroups } from './bot-json.js';
 
 /** Things Telegram's `sdk` has and the contract doesn't have yet. They deserve a clearer message. */
 const LATER_NAMES = ['db', 'fetch', 'cache', 'tasks', 'FormData', 'EndpointError', 'TaskError', 'CacheError'];
@@ -158,10 +158,9 @@ function lineOfSyntaxError(code) {
 function explain(error, contract) {
   const missing = error.message.match(/module 'sdk' does not provide an export named '(\w+)'/)?.[1];
   if (!missing) return error.message;
-  // The bot names an older version than the one that has this. Raising the number is all it takes.
-  if (SDK_NAMES[CONTRACT].includes(missing)) {
-    return `"${missing}" from 'sdk' needs contract ${CONTRACT}. Write "contract": ${CONTRACT} in bot.json`;
-  }
+  // The bot names an older version than the first one that has this. Raising the number is all it takes.
+  const since = Object.keys(SDK_NAMES).find((version) => SDK_NAMES[version].includes(missing));
+  if (since) return `"${missing}" from 'sdk' needs contract ${since}. Write "contract": ${since} in bot.json`;
   return LATER_NAMES.includes(missing)
     ? `"${missing}" from 'sdk' isn't in contract ${CONTRACT} yet`
     : `'sdk' has no "${missing}". Contract ${contract} has: ${SDK_NAMES[contract].join(', ')}`;
@@ -182,6 +181,7 @@ export async function checkBot(folder) {
   const warnings = [];
   // If bot.json doesn't name a version that we know, the code is judged by the newest one.
   let contract = CONTRACT;
+  let inGroups = false; // does the bot work in groups?
 
   // --- The files every repo needs ------------------------------------------------
   for (const name of ['README.md', 'LICENSE']) {
@@ -198,6 +198,7 @@ export async function checkBot(folder) {
       const description = JSON.parse(readFileSync(join(folder, 'bot.json'), 'utf8'));
       errors.push(...checkDescription(description));
       if (isKnownContract(description?.contract)) contract = description.contract;
+      inGroups = worksInGroups(description);
     } catch (error) {
       errors.push(`bot.json: this isn't valid JSON (${error.message})`);
     }
@@ -213,6 +214,9 @@ export async function checkBot(folder) {
   }
   // The owner link arrives as a message, so a bot that can't receive messages could never greet its owner.
   if (!code['handlers/message.js']) errors.push('tgcloud/handlers/message.js: this file is missing or empty');
+  if (code['handlers/inline_query.js'] && !inGroups) {
+    errors.push('tgcloud/handlers/inline_query.js: only for bots with "contract": 3 and "access": ["owner", "group"]');
+  }
   errors.push(...await checkCode(code, contract));
   for (const [path, text] of Object.entries(code)) {
     for (const [pattern, what] of SUSPICIOUS) {

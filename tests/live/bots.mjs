@@ -5,10 +5,11 @@
  *   qr       the QR code bot gets links of different lengths. Cloudflare reports how long it computes
  *   info     Message Info gets a message of its owner, forwarded ones of all kinds, and a person picked with the button
  *   pdf      Pictures to PDF gets photos, an album, files and presses of its buttons, from a second program that plays Telegram
+ *   groups   the test bot gets the settings for groups at the real Telegram, and loses the one for typing behind its name again
  *   form     the real Telegram reads the form in which files are sent, and the answers of two bots. We also fetch a file from it
  *
- * It plays Telegram itself, with an invented bot token, so no real person or bot is involved. Only "form" asks the real Telegram
- * something as the test bot: it sends pictures and texts to a chat that doesn't exist, and fetches one of the small
+ * It plays Telegram itself, with an invented bot token, so no real person or bot is involved. Only "form" and "groups" ask the real
+ * Telegram something as the test bot: it sends pictures and texts to a chat that doesn't exist, and fetches one of the small
  * pictures that Telegram gives to every bot. It takes about two minutes and removes everything.
  *
  * Usage: node tests/live/bots.mjs [names]        for example "pdf form" to run only these two. Without names, all of them run
@@ -16,7 +17,7 @@
  * "pdf" works with invented pictures. To use real ones, name a folder with JPEG files in the variable PHOTOS.
  *
  * To update from another older edition of the shared code, name its commit in the variable EDITION. Normally it is the last one
- * before contract version 2.
+ * before contract version 2. To test the step to version 3, use 00503b7.
  */
 
 import { execFileSync } from 'node:child_process';
@@ -25,12 +26,13 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readBot, readShared } from '../../command/files.mjs';
-import { CLOUDFLARE, TELEGRAM } from '../../command/tokens.mjs';
+import { CLOUDFLARE, USUAL_FILE, readTokenFile, testBotLine } from '../../command/tokens.mjs';
 import { cloudflare } from '../../experiments/lib/cloudflare.mjs';
 import { hide, say, token } from '../../experiments/lib/tokens.mjs';
 import { RUNTIME_DATE, sleep, waitFor, workers } from '../../experiments/lib/workers.mjs';
 import { createInstaller } from '../../installer/installer.js';
 import { START, labelOf, packageBot } from '../../installer/package.js';
+import { createTelegram } from '../../installer/telegram.js';
 import { ACCESS_TABLE } from '../../shared/access/d1-store.js';
 import { createApi } from '../../shared/adapter/api.js';
 import { InputFile } from '../../shared/adapter/files.js';
@@ -38,6 +40,8 @@ import { KV_TABLE } from '../../shared/adapter/kv.js';
 import { UPDATES_TABLE } from '../../shared/adapter/once.js';
 
 const APP = fileURLToPath(new URL('../..', import.meta.url));
+/** The line of the test bot in the token file. */
+const TEST_BOT = testBotLine(readTokenFile(USUAL_FILE).names());
 const edition = process.env.EDITION ?? 'c3a3990';
 const cf = cloudflare();
 const account = await cf.accountId();
@@ -212,13 +216,27 @@ const info = () => withBot('live-info', async ({ installer, write, open }) => {
   say(`      ${reports.map(({ cpuTime }) => cpuTime).join(', ')} ms of computing, in this order. Reports: ${reports.length} of ${kinds.length}`);
 });
 
+/** Does the real Telegram accept the settings that the installer makes for a bot in groups, and does it remember them? */
+async function groups() {
+  const telegram = createTelegram(token(TEST_BOT), fetch);
+  /** The three settings, as Telegram tells them. */
+  const settings = async () => {
+    const { can_join_groups: join, can_read_all_group_messages: readAll, supports_inline_queries: typing } = await telegram.getMe();
+    return { join, readAll, typing };
+  };
+  await telegram.setMySettings({ can_join_groups: true, can_read_all_group_messages: false, supports_inline_queries: true });
+  check('Telegram has the settings for a bot in groups', await settings(), { join: true, readAll: false, typing: true });
+  await telegram.setMySettings({ supports_inline_queries: false });
+  check('a setting that isn\'t named stays as it is', await settings(), { join: true, readAll: false, typing: false });
+}
+
 /**
  * Does the real Telegram find the file in our form, and does it understand the marks and the button in the answers of Message Info?
  * The chat doesn't exist, so nothing is ever delivered. Telegram reads the message before it looks for the chat, so a mistake in it
  * gives another error than "chat not found".
  */
 async function form() {
-  const api = createApi(() => token(TELEGRAM), fetch);
+  const api = createApi(() => token(TEST_BOT), fetch);
   const refusal = (work) => work.then(() => 'accepted', (error) => error.description ?? error.message);
   const picture = () => new InputFile(new Uint8Array(100), 'a.png', { type: 'image/png' });
   const without = await refusal(api.sendPhoto({ chat_id: 1 }));
@@ -252,7 +270,7 @@ async function form() {
   check('a file from the real Telegram arrives complete, as bytes', [received instanceof Uint8Array, received.length], [true, icon.file_size]);
   const invented = await refusal(api.getFileContent('invented'));
   // The path is wrong on purpose, to see what Telegram's server for files answers.
-  const lost = await refusal(createApi(() => token(TELEGRAM), (url, options) => fetch(url.includes('/file/') ? `${url}x` : url, options)).getFileContent(icon.file_id));
+  const lost = await refusal(createApi(() => token(TEST_BOT), (url, options) => fetch(url.includes('/file/') ? `${url}x` : url, options)).getFileContent(icon.file_id));
   say(`      an invented file: "${invented}"; a wrong path: "${lost}"`);
   check('a file that doesn\'t exist gives an error', [invented, lost].includes('accepted'), false);
 }
@@ -451,8 +469,8 @@ async function pdf() {
   ]);
 }
 
-/** The scenes, and how the names of their programs on Cloudflare begin. "form" needs none. */
-const SCENES = { update: [update, 'otb-live-hello'], qr: [qr, 'otb-live-qr'], info: [info, 'otb-live-info'], pdf: [pdf, 'otb-live-pdf'], form: [form, null] };
+/** The scenes, and how the names of their programs on Cloudflare begin. "form" and "groups" need none. */
+const SCENES = { update: [update, 'otb-live-hello'], qr: [qr, 'otb-live-qr'], info: [info, 'otb-live-info'], pdf: [pdf, 'otb-live-pdf'], groups: [groups, null], form: [form, null] };
 const names = process.argv.length > 2 ? process.argv.slice(2) : Object.keys(SCENES);
 const unknown = names.filter((name) => !Object.hasOwn(SCENES, name));
 if (unknown.length) throw new Error(`There is no "${unknown.join('", "')}". There are: ${Object.keys(SCENES).join(', ')}`);

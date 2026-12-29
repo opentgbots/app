@@ -1,8 +1,8 @@
 /**
- * The three calls to Telegram that an install needs.
+ * The four calls to Telegram that an install needs.
  * Reference: https://core.telegram.org/bots/api
  *
- * A bot can't make these calls itself: the adapter refuses them, because they could disconnect the bot.
+ * A bot can't connect or disconnect itself: the adapter refuses these calls.
  */
 
 import { InstallerError } from './errors.js';
@@ -47,5 +47,7 @@ export function createTelegram(token, send) {
     getWebhookInfo: () => call('getWebhookInfo'),
     /** Tell Telegram where to deliver the messages. A "webhook" is simply that address. */
     setWebhook: (parameters) => call('setWebhook', parameters),
+    /** Change what the bot may do, as its owner could in BotFather. Settings that aren't named stay as they are. */
+    setMySettings: (parameters) => call('setMySettings', parameters),
   };
 }

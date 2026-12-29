@@ -1,18 +1,28 @@
 /**
  * Checks a bot's description file, bot.json, against the contract (see CONTRACT.md).
  *
- * There are two versions. A bot says in the field "contract" which one it was written for, and both are accepted. The rules for
- * bot.json are the same in both; version 2 only adds files to what a bot can do.
+ * There are three versions. A bot says in the field "contract" which one it was written for, and all are accepted. Version 2 adds files to
+ * what a bot can do, and version 3 adds groups. In bot.json, only the field "access" has a new possible value in version 3.
  *
  * This file uses nothing but plain JavaScript, so it runs in Node, on a phone and on Cloudflare. The app
  * uses it before installing a bot; the checker (check.mjs) uses it to help bot authors.
  */
 
 /** The newest contract version this code understands. */
-export const CONTRACT = 2;
+export const CONTRACT = 3;
 
-/** The kinds of Telegram events a bot may handle, in both versions. Each is a file in tgcloud/handlers/. */
-export const UPDATE_TYPES = ['message', 'edited_message', 'callback_query'];
+/**
+ * The kinds of Telegram events a bot may handle. Each is a file in tgcloud/handlers/. The last one is only for bots that work in groups:
+ * it brings what somebody types behind the bot's name, see `worksInGroups`.
+ */
+export const UPDATE_TYPES = ['message', 'edited_message', 'callback_query', 'inline_query'];
+
+/** The kinds of access that a bot may have, for each version of the contract. */
+const ACCESS = { 1: [['owner']], 2: [['owner']], 3: [['owner'], ['owner', 'group']] };
+
+/** Does this bot work in groups? Takes the content of bot.json, which may still have mistakes. */
+export const worksInGroups = (description) =>
+  description?.contract >= 3 && Array.isArray(description.access) && description.access.includes('group');
 
 /**
  * The names a bot may import from 'sdk', for each version of the contract. A later version only ever adds names, so the same
@@ -22,6 +32,7 @@ export const UPDATE_TYPES = ['message', 'edited_message', 'callback_query'];
 export const SDK_NAMES = {
   1: ['api', 'BotApiError', 'kv', 'KvError'],
   2: ['api', 'BotApiError', 'kv', 'KvError', 'InputFile'],
+  3: ['api', 'BotApiError', 'kv', 'KvError', 'InputFile'],
 };
 
 /** Do we know this version? `Object.hasOwn` alone would also accept the text "1", so we ask for a number first. */
@@ -119,15 +130,17 @@ export function checkDescription(bot) {
     'must be one line of up to 200 characters');
   // 1.0.0 is fine; 01.0.0 and 1.0 are not. This keeps "which version is newer?" easy to answer.
   need('version', fits(bot.version, /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/), 'must look like "1.0.0"');
-  need('access', Array.isArray(bot.access) && bot.access.length === 1 && bot.access[0] === 'owner',
-    `must be ["owner"]: contract ${CONTRACT} has no other kind of access yet`);
+  // Written as JSON, two lists are easy to compare. With an unknown contract number, which is reported above, the newest rules count.
+  const allowed = ACCESS[isKnownContract(bot.contract) ? bot.contract : CONTRACT].map((list) => JSON.stringify(list));
+  need('access', allowed.includes(JSON.stringify(bot.access)),
+    `must be ${allowed.join(' or ')}${allowed.length === 1 ? '. For groups, write "contract": 3' : ''}`);
   need('websites', Array.isArray(bot.websites) && bot.websites.length === 0,
     `must be []: contract ${CONTRACT} has no web requests yet`);
   need('stores', Array.isArray(bot.stores) && bot.stores.every((line) => isText(line, 200)),
     'must be a list of plain sentences, each up to 200 characters');
   need('schedules', isObject(bot.schedules) && Object.keys(bot.schedules).length === 0,
     `must be {}: contract ${CONTRACT} has no schedules yet`);
-  need('reads_all_messages', bot.reads_all_messages === false, `must be false: contract ${CONTRACT} has no groups yet`);
+  need('reads_all_messages', bot.reads_all_messages === false, `must be false: contract ${CONTRACT} lets no bot read everything in a group`);
 
   need('setup', Array.isArray(bot.setup), 'must be a list, or [] if there are no questions');
   if (Array.isArray(bot.setup)) {

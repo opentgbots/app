@@ -14,6 +14,13 @@ export const USUAL_FILE = join(homedir(), '.config', 'opentgbots', 'secrets.env'
 /** The names in the file. */
 export const CLOUDFLARE = 'CLOUDFLARE_ACCOUNT_TOKEN';
 export const TELEGRAM = 'TELEGRAM_BOT_TOKEN';
+/** The bot that people open to get their own bots ("master bot"). Only botshelf/deploy.mjs and its live test use this line. */
+export const MASTER = 'MASTER_BOT_TOKEN';
+/**
+ * The line of a test bot: any bot in the token file that isn't the master bot. Only the live tests need one.
+ * @param {string[]} names the lines that are filled in, see readTokenFile
+ */
+export const testBotLine = (names) => names.find((name) => name.endsWith('BOT_TOKEN') && name !== MASTER) ?? TELEGRAM;
 
 /** An empty token file, with one line for each token. */
 const EMPTY = `# Tokens for the OpenTgBots command. Never put this file in a repo and never send it to anyone.
@@ -57,8 +64,9 @@ export function onlyTokenFile(usual = USUAL_FILE) {
  * Read a token file.
  *
  * @param {string} file
- * @returns {{ get: (name: string) => string, redact: (text: string) => string }} `get` returns one token, or
- *   stops if its line is empty. `redact` replaces every token in a text by its name
+ * @returns {{ get: (name: string) => string, names: () => string[], redact: (text: string) => string }} `get` returns
+ *   one token, or stops if its line is empty. `names` lists the lines that are filled in. `redact` replaces every token in a text by
+ *   its name
  */
 export function readTokenFile(file) {
   if (!existsSync(file)) throw new Error(`There is no token file at ${file}. Make one with: node command/otb.mjs prepare --tokens ${file}`);
@@ -74,8 +82,9 @@ export function readTokenFile(file) {
     if (value) values.set(name, value.replace(/^(["'])(.*)\1$/, '$2'));
   }
   return {
+    names: () => [...values.keys()],
     get(name) {
-      if (!values.has(name)) throw new Error(`The line ${name}= is empty in ${file}. Paste the token after the = sign.`);
+      if (!values.has(name)) throw new Error(`The line ${name}= is missing or empty in ${file}. Paste the token after the = sign.`);
       return values.get(name);
     },
     redact(text) {

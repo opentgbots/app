@@ -12,14 +12,17 @@ import { createHmac } from 'node:crypto';
 import { packBotShelf } from '../../botshelf/package.mjs';
 import { createSend } from '../../botshelf/page/send.js';
 import { readShared } from '../../command/files.mjs';
-import { CLOUDFLARE, TELEGRAM, USUAL_FILE, readTokenFile } from '../../command/tokens.mjs';
+import { CLOUDFLARE, MASTER, USUAL_FILE, readTokenFile, testBotLine } from '../../command/tokens.mjs';
 import { createCloudflare } from '../../installer/cloudflare.js';
 import { createInstaller, placeFor } from '../../installer/installer.js';
 
-const { get, redact } = readTokenFile(USUAL_FILE);
+const { get, names, redact } = readTokenFile(USUAL_FILE);
 
-/** Ask Telegram something as the test bot. */
-const telegram = async (method) => (await (await fetch(`https://api.telegram.org/bot${get(TELEGRAM)}/${method}`)).json()).result;
+/** Only `goodToken` below needs a test bot. */
+const TEST_BOT = testBotLine(names());
+
+/** Ask Telegram something as the master bot, the one that people open. */
+const telegram = async (method) => (await (await fetch(`https://api.telegram.org/bot${get(MASTER)}/${method}`)).json()).result;
 
 let failed = false;
 /** Print one result, and remember whether anything went wrong. */
@@ -35,12 +38,12 @@ function check(what, good, detail = '') {
 function proofFor(id) {
   const fields = { auth_date: String(Math.floor(Date.now() / 1000)), user: JSON.stringify({ id, first_name: 'Test' }) };
   const text = Object.entries(fields).map(([name, value]) => `${name}=${value}`).sort().join('\n');
-  const key = createHmac('sha256', 'WebAppData').update(get(TELEGRAM)).digest();
+  const key = createHmac('sha256', 'WebAppData').update(get(MASTER)).digest();
   return new URLSearchParams({ ...fields, hash: createHmac('sha256', key).update(text).digest('hex') }).toString();
 }
 
 const hook = await telegram('getWebhookInfo');
-if (!hook.url.endsWith('/telegram')) throw new Error('The test bot isn\'t connected to BotShelf. Run: node botshelf/deploy.mjs');
+if (!hook.url.endsWith('/telegram')) throw new Error('The master bot isn\'t connected to BotShelf. Run: node botshelf/deploy.mjs');
 const { origin } = new URL(hook.url);
 
 /** Ask our own server something as the invented person 1. */
@@ -124,9 +127,9 @@ await Promise.all([
   /**
    * Does a bot whose token works say so? The group above can only show a refused token, because its bot is invented.
    *
-   * This one gets the real token of the test bot, but we play Telegram for the installer, so the test bot stays connected to BotShelf.
-   * For the same reason we must never call `installer.remove` here: the cleanup program would really disconnect it. We delete the
-   * program and the database directly.
+   * This one gets the real token of the test bot. The master bot's token stays out of it: a second copy would only be a risk. We play
+   * Telegram for the installer, so nothing changes for the test bot, which may be busy with an experiment. For the same reason we never
+   * call `installer.remove` here: the cleanup program would really disconnect it. We delete the program and the database directly.
    */
   async function goodToken() {
     const place = 'live-token-test';
@@ -145,14 +148,14 @@ await Promise.all([
       files: { 'tgcloud/handlers/message.js': 'export default () => {};' },
     };
     try {
-      await installer.install(bot, { botToken: get(TELEGRAM), place });
+      await installer.install(bot, { botToken: get(TEST_BOT), place });
       const state = await installer.stateOf(place);
       check('a bot whose token works is "running"', state === 'running', state);
     } finally {
       await cloudflare.removeProgram(`otb-${place}`);
       await cloudflare.removeDatabase(`otb-${place}`);
     }
-    check('the test bot is still connected to BotShelf', (await telegram('getWebhookInfo')).url === hook.url);
+    check('the master bot is still connected to BotShelf', (await telegram('getWebhookInfo')).url === hook.url);
   },
 
   async function privacy() {

@@ -7,6 +7,8 @@
  *   import { createStart } from './otb/adapter/start.js';   // must come first, see network.js
  *   import message from './tgcloud/handlers/message.js';
  *   export default createStart({ message }, 'hello-world 1.0.0');
+ *
+ * For a bot that works in groups, the last line ends with `, { groups: true });`.
  */
 
 import { realFetch } from './network.js';
@@ -21,6 +23,7 @@ export const REPLIES = {
   stranger: 'This is not your bot.',
   failed: 'Sorry, something went wrong. Please try again.',
   repeated: 'I may not have finished with your last message. Please check before you send it again.',
+  unwanted: 'I belong to somebody else, so I can\'t help here. Only my owner can add me to a group.',
 };
 
 /**
@@ -62,10 +65,12 @@ async function tokenState(api) {
  *
  * @param {Record<string, Function>} handlers the bot's functions by kind of update, for example { message }
  * @param {string} label the bot's id and version. The installer reads it to see which version is running
- * @param {typeof fetch} [send] makes web requests; only tests change it
+ * @param {object} [options]
+ * @param {boolean} [options.groups] true if the bot works in groups. Without it, everything from groups is ignored
+ * @param {typeof fetch} [options.send] makes web requests; only tests change it
  * @returns {{ fetch: (request: Request, env: object) => Promise<Response>}} what Cloudflare expects
  */
-export function createStart(handlers, label, send = realFetch) {
+export function createStart(handlers, label, { groups = false, send = realFetch } = {}) {
   return {
     /** Cloudflare calls this for every request. `env` holds the bot token, the secret and the database. */
     async fetch(request, env) {
@@ -80,17 +85,22 @@ export function createStart(handlers, label, send = realFetch) {
 
       // If the database fails here, the error reaches Cloudflare, which answers with status 500. Telegram then
       // sends the same update again later. That is safe, because the bot hasn't done anything yet.
-      const { who, update } = await checkAccess(await request.json(), accessStore(env.DB));
+      // Every bot token begins with the bot's own number, which isn't secret.
+      const botId = groups ? Number(env.BOT_TOKEN.split(':')[0]) : null;
+      const { who, update, group } = await checkAccess(await request.json(), accessStore(env.DB), undefined, botId);
 
-      if (who === 'owner' || who === 'claimed') {
+      if (['owner', 'claimed', 'member'].includes(who)) {
         // If this fails, Telegram sends the update again, which is still safe: the bot hasn't started.
         if (!(await isFirstTime(env.DB, update.update_id))) {
           // The first attempt was cut off, or its "OK" got lost on the way. We can't tell which, so the bot
-          // doesn't run again, and the owner is asked to look. Our "OK" ends the repeating.
-          await tell(api, chatOf(update), REPLIES.repeated);
+          // doesn't run again, and the person is asked to look. Our "OK" ends the repeating.
+          await tellPerson(api, update, group, REPLIES.repeated);
           return new Response('repeated');
         }
-        await runBot(handlers, update, api);
+        await runBot(handlers, update, group, api);
+      } else if (who === 'unwanted') {
+        await tell(api, chatOf(update), REPLIES.unwanted);
+        await api.leaveChat({ chat_id: chatOf(update).id }).catch(() => {}); // it fails if somebody has already removed the bot
       } else if (REPLIES[who]) {
         await tell(api, chatOf(update), REPLIES[who]);
       }
@@ -100,25 +110,48 @@ export function createStart(handlers, label, send = realFetch) {
   };
 }
 
-/** The chat an update belongs to. For a button press, that is the chat of its message. */
-const chatOf = (update) => (update.message ?? update.edited_message ?? update.callback_query.message).chat;
+/** The chat an update belongs to. For a button press, that is the chat of its message, if Telegram tells it. */
+const chatOf = (update) => (update.message ?? update.edited_message ?? update.callback_query?.message)?.chat;
 
 /** Send a short text. If that fails, for example because the person has blocked the bot, nothing is lost. */
 const tell = (api, chat, text) => api.sendMessage({ chat_id: chat.id, text }).catch(() => {});
 
-/** Pass an update on to the matching function of the bot, and tell the owner if it fails. */
-async function runBot(handlers, update, api) {
+/**
+ * Tell something to the person who wrote or pressed, and to nobody else. In a group, that isn't always possible. Then we say nothing,
+ * because the whole group shouldn't read about somebody's trouble.
+ */
+async function tellPerson(api, update, group, text) {
+  const { callback_query: press, message = update.edited_message } = update;
+  if (chatOf(update)?.type === 'private') {
+    await tell(api, chatOf(update), text);
+  } else if (press) {
+    // Until this call, the button shows a clock. It fails if the bot has already made it, which is fine.
+    await api.answerCallbackQuery({ callback_query_id: press.id }).catch(() => {});
+    // "Ephemeral" is Telegram's word for a message that only one person sees. As an answer to a button it needs no chat.
+    await api.sendMessage({ text, ephemeral_message_parameters: { callback_query_id: press.id } }).catch(() => {});
+  } else if (message?.ephemeral_message_id !== undefined) {
+    // The person's message was seen only by the bot, so Telegram allows an answer of the same kind.
+    await api.sendMessage({
+      chat_id: group.chat_id, text,
+      ephemeral_message_parameters: { receiver_user_id: message.from.id },
+      reply_parameters: { ephemeral_message_id: message.ephemeral_message_id },
+    }).catch(() => {});
+  }
+}
+
+/** Pass an update on to the matching function of the bot, and tell the person if it fails. */
+async function runBot(handlers, update, group, api) {
   // An update holds its number (update_id) and one more field, whose name says what happened.
   const type = Object.keys(handlers).find((name) => update[name]);
   if (!type) return; // the bot doesn't handle this kind of update
   try {
-    await handlers[type](update[type], { update });
+    await handlers[type](update[type], { update, group });
   } catch (error) {
     // Cloudflare can show this to a developer who is watching. It isn't stored, because the installer
     // switches the logs off.
     console.error(error);
     // We don't pass the error on. Telegram would send the update again, and the bot would repeat whatever it
     // had already done, such as counting an expense twice.
-    await tell(api, chatOf(update), REPLIES.failed);
+    await tellPerson(api, update, group, REPLIES.failed);
   }
 }

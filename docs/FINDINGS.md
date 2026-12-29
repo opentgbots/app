@@ -111,6 +111,8 @@ an account whose Workers pages were never opened.
 8. `node experiments/exp1b-bot.mjs update`, then `node experiments/exp4-check-code.mjs v2`, and write to the bot.
 9. `node experiments/exp1b-bot.mjs remove`
 10. `node experiments/exp11-files.mjs`, or with parts of job names, for example `QR merge`. It needs only the Cloudflare token.
+11. `node experiments/exp12-groups.mjs` runs a test bot for groups on your computer until you press Ctrl+C. Its token is in the line
+    `TELEGRAM_GROUP_BOT_TOKEN`. With `all` behind the command, its menu also shows the ways of writing an amount that we didn't choose.
 
 ## The shared code on Cloudflare (26 December 2026)
 
@@ -670,3 +672,79 @@ bot should live. The only place offered is the person's own Cloudflare account, 
 - **The stand-in can now run several times at once**, with `PORT=8791` before the command.
 
 The page is online, and `npm run test:botshelf` passes against it. Not tried yet: the new order on a real phone.
+
+## Groups on real phones: experiment 12 (29 December 2026)
+
+A test bot in a real group, with the owner on an iPhone and a laptop and a friend on an Android phone. The bot ran on a computer
+(`exp12-groups.mjs`) and wrote down what arrived, without names or texts.
+
+### Who sees what
+
+| Question | Answer |
+| --- | --- |
+| Does only the person who opened the menu see it? | **Yes**, on all three devices. Telegram labels it "Only visible to you". Nobody noticed a missing one, but we didn't count |
+| Can the command be unseen by the others? | **Yes**, if it is chosen from the list. See the exception below |
+| Can the others see a written answer to an unseen question? | **No**, if it is sent with "Reply". A normal message is seen by everybody and doesn't reach the bot |
+| Does the answer field open by itself? | On Android and on the laptop. **Not on the iPhone**, in neither of the two documented forms. For a question that everybody sees, it opens there too |
+| Does tagging the bot in a message reach it? | **No**, with the privacy mode that every new bot has |
+| May a bot that was created with one tap be added to a group? | **Yes** |
+
+- **The command list came some minutes late** after the bot had entered the group. A command that was typed by hand meanwhile was a normal message
+  for everybody, and Telegram refused the unseen answer to it (`BOT_NOT_ADMIN`). So a bot needs a normal answer with a button for this case.
+- **Not tried:** how it looks in older versions of Telegram, and in a group with topics.
+
+### Five ways of writing an amount
+
+| Way | Result |
+| --- | --- |
+| Answer an unseen question (two forms) | Good on Android and on the laptop. On the iPhone, the text goes to the whole group by mistake |
+| Tap the amount on number buttons | Works everywhere, but both the owner and the small screen speak against it |
+| Answer a question that everybody sees | Works on the iPhone, but fills the chat. We tried it on no other device |
+| Write behind the bot's name and tap the suggestion ("inline mode") | Works everywhere. In the owner's apps, it can't be sent by mistake, because the arrow for sending disappears |
+| **The same, but with the names first** | **Chosen.** The posted line is right at once, also if not everybody shares the expense |
+
+A page that opens from the group would be the nicest form, but each owner would have to set it up by hand in BotFather.
+
+### What Telegram tells the bot
+
+- **Adding the bot** arrives as a normal message that names the person who did it. So the bot can tell its owner from a stranger.
+- **Joining and leaving** arrive as normal messages. In the supergroup, no such message came when the bot itself was removed.
+- **Becoming a supergroup** arrives twice, once in the old group and once in the new one, and the second time in the name of the group. The number of the
+  group changes, and so does the `chat_instance` that comes with button presses.
+- **Below a line that was posted from behind the bot's name, a button doesn't name the group.** An unseen answer to such a button has a group number that
+  belongs to no real group. The `chat_instance` is the same as for the other buttons of the group, though, so the group can be recognised by it.
+- **When the bot was removed, Telegram sent it more than twenty old unseen messages again**, as if they were new. A bot that acts on them could count an
+  expense twice.
+
+## Contract version 3: groups (29 December 2026)
+
+A bot can now ask for groups, see [CONTRACT.md](../shared/contract/CONTRACT.md). Only groups to which the owner added the bot are let in.
+
+| What | Result |
+| --- | --- |
+| Local tests | 148 passed, 16 of them new |
+| A bot for groups on the real Cloudflare, with Telegram played by us | **All 24 checks passed**: strangers, the owner, a friend, buttons without a group, the move to a supergroup, an update, leaving and removing |
+| The settings for groups at the real Telegram | Accepted and remembered. Settings that we don't name stay as they are |
+| Installed bots | Hello World, installed with two older editions of the shared code and then updated, goes on counting |
+
+- **One kind of news is new after all**: what somebody types behind the bot's name (`inline_query`). The plan had said that nothing changes. New installs ask
+  Telegram for it. Installed bots don't need it, so none has to be connected again.
+- **Such typing can come from anywhere in Telegram**, and Telegram doesn't say from which group. So the shared code remembers who has used the bot in an open
+  group, and lets only these people through. The page says that these numbers are stored.
+- **Every group has a number of ours that never changes.** Otherwise each bot would have to move its data when a group becomes a supergroup.
+- **Telegram's limit for an unseen answer is also our limit for unseen messages: 15 seconds.** That keeps the repeated old ones out.
+- **Two hiccups of Cloudflare in the live test.** Right after an install, some data centres answered "Page not found" or "Script not found" (error 1104), with the old
+  shared code as well as with the new one for the first of the two. The code of the bot hasn't run then, and Telegram repeats the message. The test now does the
+  same. Once, Cloudflare also refused a good token, and we couldn't make that happen again.
+- **Not tried yet:** a real bot of version 3 in a real group. Split Expenses will be the first.
+
+## The public bot has its proper name (29 December 2026)
+
+The page now belongs to a new Telegram bot with a name that can stay. The old one is the bot for tests.
+
+- **One command moves everything.** `node botshelf/deploy.mjs` takes the token from the new line `MASTER_BOT_TOKEN`, sets the name and the descriptions, connects the new bot
+  and disconnects every other bot in the token file that still leads to the same program.
+- **Nothing is lost.** The owner opened the new bot on the iPhone, saw the available bots first, went through "I have been here before" and "Authorize", and had the old
+  shelf back.
+- **The guide is in [MASTER-BOT.md](MASTER-BOT.md)**, also for people who want to run their own.
+- **Not automatic yet:** the picture.

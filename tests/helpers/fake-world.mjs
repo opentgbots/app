@@ -29,6 +29,8 @@ export function fakeWorld() {
     programs: new Map(), // name -> { id, name, subdomain, versions, running }
     databases: new Map(), // name -> { uuid, name, d1 }
     webhook: {}, // what Telegram was told with setWebhook
+    settings: null, // what Telegram was told with setMySettings
+    left: [], // the groups that a bot has left
     revoked: false, // true: Telegram no longer knows the bot token
     botToken: BOT_TOKEN, // the token that Telegram accepts; BotFather can replace it
     otherBots: new Map(), // token -> { id, username, webhook }: more bots of the same person, see addBot
@@ -55,6 +57,8 @@ export function fakeWorld() {
       getMe: () => ({ id: it.id, is_bot: true, username: it.username }),
       getWebhookInfo: () => ({ url: it.webhook.url ?? '', pending_update_count: 0 }),
       setWebhook: () => { it.webhook = parameters; return true; },
+      setMySettings: () => { it.settings = parameters; world.settings = parameters; return true; },
+      leaveChat: () => { world.left.push(parameters.chat_id); return true; },
       deleteWebhook: () => { it.webhook = {}; return true; },
       sendMessage: () => ({ message_id: 1 }),
     };
@@ -75,8 +79,10 @@ export function fakeWorld() {
       return cleanupProgram.fetch(new Request(url, options), env);
     }
     if (world.oldEdition) url = new URL(url).origin; // the older code gave the same answer at every address
-    const label = JSON.parse(version.texts['start.js'].match(/, (".*")\);/)[1]);
-    return createStart({ message: (message) => { world.heard.push(message.text); } }, label, send).fetch(new Request(url, options), env);
+    // Read from the generated start file what the real program would read: the label, and whether the bot works in groups.
+    const [, label, groups] = version.texts['start.js'].match(/ }, (".*?")(, { groups: true })?\);/);
+    const handlers = { message: (message, { group }) => { world.heard.push(message.text ?? `added to group ${group.id}`); } };
+    return createStart(handlers, JSON.parse(label), { groups: groups !== undefined, send }).fetch(new Request(url, options), env);
   }
 
   // --- Cloudflare -----------------------------------------------------------------------------------
@@ -172,11 +178,13 @@ export function fakeWorld() {
 
   let updates = 0;
   /** Play Telegram: deliver a message from a person to the connected bot. Returns the bot's verdict. */
-  async function write(person, text) {
+  const write = (person, text) => deliver({ text, from: { id: person }, chat: { id: person, type: 'private' } });
+  /** Play Telegram: deliver any message to the connected bot. */
+  async function deliver(message) {
     const answer = await visit(world.webhook.url, {
       method: 'POST',
       headers: { 'X-Telegram-Bot-Api-Secret-Token': world.webhook.secret_token },
-      body: JSON.stringify({ update_id: updates += 1, message: { text, from: { id: person }, chat: { id: person, type: 'private' } } }),
+      body: JSON.stringify({ update_id: updates += 1, message }),
     });
     return answer.text();
   }
@@ -190,5 +198,5 @@ export function fakeWorld() {
     return `${id}:bot-token-for-tests`;
   }
 
-  return Object.assign(world, { send, write, open, addBot });
+  return Object.assign(world, { send, write, deliver, open, addBot });
 }

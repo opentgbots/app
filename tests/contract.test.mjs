@@ -55,12 +55,28 @@ test('wrong values are refused', () => {
 });
 
 test('a bot for a newer contract gets only the advice to update', () => {
-  oneProblem(checkDescription({ contract: 3, something: 'new' }), /needs contract 3.*Update OpenTgBots/);
+  oneProblem(checkDescription({ contract: 4, something: 'new' }), /needs contract 4.*Update OpenTgBots/);
 });
 
-test('bots for both versions of the contract are accepted', () => {
-  assert.equal(CONTRACT, 2);
-  for (const contract of [1, 2]) assert.deepEqual(checkDescription({ ...good, contract }), []);
+test('bots for all versions of the contract are accepted', () => {
+  assert.equal(CONTRACT, 3);
+  for (const contract of [1, 2, 3]) assert.deepEqual(checkDescription({ ...good, contract }), []);
+});
+
+test('groups need contract 3, and never everything that is written there', () => {
+  const groups = { ...good, contract: 3, access: ['owner', 'group'] };
+  assert.deepEqual(checkDescription(groups), []);
+  for (const contract of [1, 2]) oneProblem(checkDescription({ ...groups, contract }), /"access" must be \["owner"\]. For groups, write "contract": 3/);
+  for (const access of [['group'], ['group', 'owner'], ['owner', 'group', 'group'], ['owner', 'people'], [], 'group', null]) {
+    oneProblem(checkDescription({ ...groups, access }), /"access" must be \["owner"\] or \["owner","group"\]/);
+  }
+  oneProblem(checkDescription({ ...groups, reads_all_messages: true }), /"reads_all_messages" must be false/);
+});
+
+test('only a bot for groups may handle what people type behind its name', async () => {
+  const files = (change) => ({ 'tgcloud/handlers/inline_query.js': 'export default () => {};', 'bot.json': JSON.stringify({ ...good, ...change }) });
+  assert.deepEqual(await checkFiles(files({ contract: 3, access: ['owner', 'group'] })), { errors: [], warnings: [], contract: 3 });
+  for (const change of [{}, { contract: 2 }, { contract: 3 }]) oneProblem((await checkFiles(files(change))).errors, /inline_query.js: only for bots with "contract": 3/);
 });
 
 test('wrong setup questions are refused', () => {
@@ -148,7 +164,7 @@ test('missing files are reported', async () => {
 test('code in the wrong place is reported', async () => {
   const wrong = {
     'tgcloud/util.js': /handlers\/ or lib\//, 'tgcloud/schema.js': /doesn't have schema.js yet/,
-    'tgcloud/tasks/a.js': /doesn't have tasks yet/, 'tgcloud/handlers/inline_query.js': /can't handle "inline_query"/,
+    'tgcloud/tasks/a.js': /doesn't have tasks yet/, 'tgcloud/handlers/channel_post.js': /can't handle "channel_post"/,
     'tgcloud/handlers/more/message.js': /can't have folders/, 'tgcloud/lib/data.json': /only .js files/,
   };
   for (const [path, pattern] of Object.entries(wrong)) {
@@ -169,7 +185,7 @@ test('imports that would fail after the install are reported, with their place',
     [`import { x } from '../../bot.js';`, /leads outside tgcloud/],
     [`import { x } from '../lib/a';`, /must end in .js/],
     [`import { x } from '../lib/a.js';`, /no file tgcloud\/lib\/a.js/],
-    [`import { fetch } from 'sdk';`, /message.js: "fetch" from 'sdk' isn't in contract 2 yet/],
+    [`import { fetch } from 'sdk';`, /message.js: "fetch" from 'sdk' isn't in contract 3 yet/],
     [`import { apy } from 'sdk';`, /'sdk' has no "apy"/],
   ];
   for (const [line, pattern] of wrong) {

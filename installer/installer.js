@@ -9,11 +9,11 @@
  * nothing, and it gets everything it needs from outside.
  */
 
-import { ACCESS_TABLE, SAVE_CODE } from '../shared/access/d1-store.js';
+import { ACCESS_TABLE, GROUPS_TABLE, SAVE_CODE } from '../shared/access/d1-store.js';
 import { fingerprint, newOwnerCode, ownerLink } from '../shared/access/access.js';
 import { KV_TABLE } from '../shared/adapter/kv.js';
 import { UPDATES_TABLE } from '../shared/adapter/once.js';
-import { ANSWER_FITS, UPDATE_TYPES, checkDescription } from '../shared/contract/bot-json.js';
+import { ANSWER_FITS, UPDATE_TYPES, checkDescription, worksInGroups } from '../shared/contract/bot-json.js';
 import { PREFIX, createCloudflare } from './cloudflare.js';
 import { InstallerError } from './errors.js';
 import { START, differences, labelOf, packageBot, sharedVersion } from './package.js';
@@ -40,7 +40,7 @@ const CLEANUP_MS = 60_000;
 const CLEANUP = 'cleanup';
 
 /** All tables of the shared code. Creating them again changes nothing. */
-const TABLES = ACCESS_TABLE + KV_TABLE + UPDATES_TABLE;
+const TABLES = ACCESS_TABLE + GROUPS_TABLE + KV_TABLE + UPDATES_TABLE;
 
 /** Everything a program is connected to. An update takes all of it over, so it needs no bot token. */
 const CONNECTIONS = ['DB', 'BOT_TOKEN', 'WEBHOOK_SECRET', 'BOT_ID', 'BOT_USERNAME'];
@@ -120,6 +120,9 @@ export function createInstaller({
   function mustFollowContract({ description, files }) {
     const problems = checkDescription(description);
     if (!files['tgcloud/handlers/message.js']) problems.push('tgcloud/handlers/message.js: this file is missing or empty');
+    if (files['tgcloud/handlers/inline_query.js'] && !worksInGroups(description)) {
+      problems.push('tgcloud/handlers/inline_query.js: only for bots that work in groups');
+    }
     if (problems.length) throw new InstallerError('bad-bot', problems.join('\n'));
   }
 
@@ -336,6 +339,15 @@ export function createInstaller({
     }
     onStep('address');
 
+    if (worksInGroups(description)) {
+      await telegram.setMySettings({
+        can_join_groups: true,
+        // The bot gets only what is meant for it: commands, buttons, answers to its messages, and who joins or leaves.
+        can_read_all_group_messages: false,
+        // "Inline" is Telegram's word for typing behind the bot's name, which then suggests something. Only some bots can do that.
+        supports_inline_queries: 'tgcloud/handlers/inline_query.js' in bot.files,
+      });
+    }
     await telegram.setWebhook({
       url,
       secret_token: webhookSecret,

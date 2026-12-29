@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { beforeEach, mock, test } from 'node:test';
 import { fingerprint, newOwnerCode } from '../shared/access/access.js';
-import { ACCESS_TABLE, SAVE_CODE } from '../shared/access/d1-store.js';
+import { ACCESS_TABLE, GROUPS_TABLE, SAVE_CODE } from '../shared/access/d1-store.js';
 import { BotApiError, createApi } from '../shared/adapter/api.js';
 import { InputFile } from '../shared/adapter/files.js';
 import { UPDATES_TABLE, isFirstTime } from '../shared/adapter/once.js';
@@ -28,7 +28,7 @@ const texts = () => sent.map((call) => call.parameters.text);
 
 beforeEach(() => {
   env = { DB: fakeD1(), BOT_TOKEN: TOKEN, WEBHOOK_SECRET: SECRET };
-  env.DB.exec(ACCESS_TABLE + UPDATES_TABLE);
+  env.DB.exec(ACCESS_TABLE + GROUPS_TABLE + UPDATES_TABLE);
   lastUpdate = 0;
   sent = [];
   telegramAnswers = () => Response.json({ ok: true, result: { message_id: 1 } });
@@ -210,7 +210,7 @@ async function claim(program) {
 
 test('only the owner reaches the bot', async () => {
   const seen = [];
-  const program = createStart({ message: (m, ctx) => { seen.push([m.text, ctx.update.update_id]); } }, 'test 1.0.0', send);
+  const program = createStart({ message: (m, ctx) => { seen.push([m.text, ctx.update.update_id]); } }, 'test 1.0.0', { send });
   assert.equal(await (await deliver(program, message(2, 'hello'))).text(), 'stranger');
   assert.deepEqual(texts(), [REPLIES.stranger]);
   assert.equal(await (await claim(program)).text(), 'claimed');
@@ -221,7 +221,7 @@ test('only the owner reaches the bot', async () => {
 });
 
 test('requests that aren\'t from Telegram are refused', async () => {
-  const program = createStart({ message: assert.fail }, 'test 1.0.0', send);
+  const program = createStart({ message: assert.fail }, 'test 1.0.0', { send });
   for (const secret of ['wrong', '', null]) assert.equal((await deliver(program, message(1, 'x'), secret)).status, 403);
   // Even a broken install, without any secret, must not let anyone in.
   for (const missing of [undefined, '']) {
@@ -232,13 +232,13 @@ test('requests that aren\'t from Telegram are refused', async () => {
 });
 
 test('a visitor sees which version is running', async () => {
-  const program = createStart({}, 'test 1.0.0', send);
+  const program = createStart({}, 'test 1.0.0', { send });
   assert.equal(await (await program.fetch(new Request('https://bot.example'), env)).text(), 'OpenTgBots: test 1.0.0');
   assert.deepEqual(sent, [], 'an ordinary visit doesn\'t bother Telegram');
 });
 
 test('a bot says whether Telegram still accepts its token, and never which one it is', async () => {
-  const program = createStart({}, 'test 1.0.0', send);
+  const program = createStart({}, 'test 1.0.0', { send });
   const ask = async () => (await program.fetch(new Request('https://bot.example/token'), env)).text();
   assert.equal(await ask(), 'OpenTgBots: test 1.0.0, token accepted');
   assert.deepEqual(sent.map(({ method }) => method), ['getMe']);
@@ -257,7 +257,7 @@ test('if the bot fails, the owner is told and Telegram doesn\'t send the message
   const program = createStart({
     message: async (m) => { if (m.text !== '/start') throw new Error('a mistake in the bot'); },
     callback_query: () => { throw new Error('another one'); },
-  }, 'test 1.0.0', send);
+  }, 'test 1.0.0', { send });
   await claim(program);
   assert.equal((await deliver(program, message(1, 'x'))).status, 200);
   await deliver(program, { update_id: 90, callback_query: { from: { id: 1 }, message: { chat: { id: 1, type: 'private' } } } });
@@ -271,12 +271,12 @@ test('if the bot fails, the owner is told and Telegram doesn\'t send the message
 
 test('if the database fails before the bot runs, Telegram should try again', async () => {
   env.DB = fakeD1(); // without tables
-  await assert.rejects(deliver(createStart({ message: assert.fail }, 'test 1.0.0', send), message(1, 'x')));
+  await assert.rejects(deliver(createStart({ message: assert.fail }, 'test 1.0.0', { send }), message(1, 'x')));
 });
 
 test('a message that Telegram sends again is not handled again', async () => {
   let handled = 0;
-  const program = createStart({ message: () => { handled += 1; } }, 'test 1.0.0', send);
+  const program = createStart({ message: () => { handled += 1; } }, 'test 1.0.0', { send });
   await claim(program);
   const update = message(1, 'lunch 12');
   assert.equal(await (await deliver(program, update)).text(), 'owner');
@@ -301,12 +301,12 @@ test('message numbers are remembered for two days, and strangers leave none', as
   assert.equal(await isFirstTime(env.DB, 6, 1001 + 2 * day), true);
   const count = async () => (await env.DB.prepare('SELECT count(*) AS n FROM otb_updates').first()).n;
   assert.equal(await count(), 1); // number 5 is forgotten
-  await deliver(createStart({ message: assert.fail }, 'test 1.0.0', send), message(2, 'hello'));
+  await deliver(createStart({ message: assert.fail }, 'test 1.0.0', { send }), message(2, 'hello'));
   assert.equal(await count(), 1);
 });
 
 test('updates the bot has no function for are dropped quietly', async () => {
-  const program = createStart({ message: () => {} }, 'test 1.0.0', send);
+  const program = createStart({ message: () => {} }, 'test 1.0.0', { send });
   await claim(program);
   assert.equal((await deliver(program, { update_id: 91, edited_message: message(1, 'x').message })).status, 200);
   assert.deepEqual(sent, []);
@@ -325,4 +325,64 @@ test('sdk has exactly the names that the contract promises', async () => {
   });
   const sdk = await import('../shared/adapter/sdk.js');
   assert.deepEqual(Object.keys(sdk).sort(), [...SDK_NAMES[CONTRACT]].sort());
+});
+
+// --- Groups (contract version 3) --------------------------------------------------------------------------------------------------
+
+const HOME = { id: -5, type: 'group' };
+const now = () => Math.floor(Date.now() / 1000);
+/** An update from the group HOME, with a number of its own. */
+const news = (person, more) => ({ update_id: ++lastUpdate, message: { from: { id: person }, chat: HOME, date: now(), ...more } });
+const addedBy = (person) => news(person, { new_chat_members: [{ id: 1 }] }); // the bot's number is the beginning of its token
+const calls = () => sent.map(({ method, parameters }) => [method, parameters]);
+
+/** Make a bot for groups with these handlers. Person 7 owns it and has added it to HOME. */
+async function inHome(handlers) {
+  await env.DB.prepare('UPDATE otb_access SET owner_id = 7').run();
+  const added = createStart({}, 'test 1.0.0', { groups: true, send });
+  assert.equal(await (await deliver(added, addedBy(7))).text(), 'member');
+  return createStart(handlers, 'test 1.0.0', { groups: true, send });
+}
+
+test('a bot for groups learns in which group something happened', async () => {
+  const seen = [];
+  const note = (name) => (event, { group }) => { seen.push([name, group]); };
+  const program = await inHome({ message: note('message'), callback_query: note('press'), inline_query: note('typing') });
+  await deliver(program, news(8, { text: 'hi' }));
+  await deliver(program, { update_id: 900, callback_query: { id: 'c', from: { id: 8 }, message: { chat: HOME }, chat_instance: 'i' } });
+  await deliver(program, { update_id: 901, callback_query: { id: 'd', from: { id: 9 }, inline_message_id: 'x', chat_instance: 'i' } });
+  await deliver(program, { update_id: 902, inline_query: { id: 'q', from: { id: 8 }, query: '20' } });
+  await deliver(program, message(7, 'private'));
+  const group = { id: -5, chat_id: -5 };
+  assert.deepEqual(seen, [['message', group], ['press', group], ['press', group], ['typing', null], ['message', null]]);
+  assert.deepEqual(sent, []);
+});
+
+test('a bot leaves the group if a stranger adds it, and its own code never hears of it', async () => {
+  const program = createStart({ message: assert.fail }, 'test 1.0.0', { groups: true, send });
+  assert.equal(await (await deliver(program, addedBy(8))).text(), 'unwanted');
+  assert.deepEqual(calls(), [['sendMessage', { chat_id: -5, text: REPLIES.unwanted }], ['leaveChat', { chat_id: -5 }]]);
+  // Somebody has already removed it, so Telegram refuses both calls. That is no reason to fail.
+  telegramAnswers = () => Response.json({ ok: false, error_code: 403, description: 'Forbidden: bot was kicked' });
+  assert.equal((await deliver(program, addedBy(8))).status, 200);
+});
+
+test('if something fails in a group, only the person who did it hears of it', async () => {
+  const fail = () => { throw new Error('broken'); };
+  const program = await inHome({ message: fail, edited_message: fail, callback_query: fail, inline_query: fail });
+  // Everybody can see this message, so an answer that only one person sees isn't possible. We say nothing.
+  await deliver(program, news(8, { text: 'hi' }));
+  await deliver(program, { update_id: 910, inline_query: { id: 'q', from: { id: 8 }, query: '20' } });
+  assert.deepEqual(sent, []);
+
+  await deliver(program, news(8, { text: '/split', ephemeral_message_id: 4 }));
+  assert.deepEqual(calls(), [['sendMessage', { chat_id: -5, text: REPLIES.failed, ephemeral_message_parameters: { receiver_user_id: 8 }, reply_parameters: { ephemeral_message_id: 4 } }]]);
+
+  // The same holds if the first attempt was cut off, and for a button for which Telegram names no group.
+  const press = { update_id: 911, callback_query: { id: 'c', from: { id: 8 }, inline_message_id: 'x', chat_instance: 'unknown' } };
+  for (const text of [REPLIES.failed, REPLIES.repeated]) {
+    sent = [];
+    await deliver(program, press);
+    assert.deepEqual(calls(), [['answerCallbackQuery', { callback_query_id: 'c' }], ['sendMessage', { text, ephemeral_message_parameters: { callback_query_id: 'c' } }]]);
+  }
 });

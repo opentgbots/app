@@ -1,16 +1,19 @@
 /**
- * Puts the test version of BotShelf on the test Cloudflare account, and takes it away again.
+ * Puts BotShelf, the "master bot", on a Cloudflare account, and takes it away again. docs/MASTER-BOT.md explains it step by step.
  *
  * Usage:
  *   node botshelf/deploy.mjs           install it, or replace it by the code on this computer
  *   node botshelf/deploy.mjs remove    delete it from Cloudflare and disconnect the bot
  *
  * It needs three lines in the token file ~/.config/opentgbots/secrets.env:
- *   TELEGRAM_BOT_TOKEN        the test bot. While BotShelf uses it, no other program can: a Telegram bot delivers its
+ *   MASTER_BOT_TOKEN          the bot that people open. While BotShelf uses it, no other program can: a Telegram bot delivers its
  *                             messages to one address only
- *   CLOUDFLARE_ACCOUNT_TOKEN  the test account, as for the other experiments
+ *   CLOUDFLARE_ACCOUNT_TOKEN  the account that BotShelf runs in
  *   CLOUDFLARE_OAUTH_TOKEN    the same account, only with the permission "OAuth Client Write". Needed only for the first
  *                             install and for removing. An update finds the registration in the running version
+ *
+ * If another bot in the token file is still connected to BotShelf, because BotShelf used it before, an install disconnects it. See
+ * `releaseOldBots`.
  *
  * References:
  *   https://core.telegram.org/bots/api#setmysettings
@@ -21,7 +24,7 @@
 
 import { randomBytes } from 'node:crypto';
 import { waitUntilSteady } from '../command/steady.mjs';
-import { CLOUDFLARE, TELEGRAM, USUAL_FILE, readTokenFile } from '../command/tokens.mjs';
+import { CLOUDFLARE, MASTER, USUAL_FILE, readTokenFile } from '../command/tokens.mjs';
 import { createCloudflare } from '../installer/cloudflare.js';
 import { START, packBotShelf } from './package.mjs';
 import { UPDATES } from './server.js';
@@ -37,13 +40,16 @@ const TEXTS = [
 /** The same two permissions as in experiment 8: programs and databases. */
 const SCOPES = ['workers-scripts.write', 'd1.write'];
 
-const { get, redact } = readTokenFile(USUAL_FILE);
+const { get, names, redact } = readTokenFile(USUAL_FILE);
 const cloudflare = createCloudflare(get(CLOUDFLARE), fetch);
 const say = (text) => console.log(redact(text));
 
-/** Call Telegram as BotShelf. */
-async function telegram(method, parameters = {}) {
-  const response = await fetch(`https://api.telegram.org/bot${get(TELEGRAM)}/${method}`, {
+/**
+ * Call Telegram, normally as BotShelf.
+ * @param {string} [line] the line of the token file that holds the bot's token
+ */
+async function telegram(method, parameters = {}, line = MASTER) {
+  const response = await fetch(`https://api.telegram.org/bot${get(line)}/${method}`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(parameters),
   });
   const { ok, result, description } = await response.json();
@@ -87,6 +93,33 @@ async function registerApp(origin) {
   return made.client_id;
 }
 
+/**
+ * Disconnect the bot that BotShelf used before, if its token is still in the token file, in whichever line.
+ *
+ * Telegram doesn't do that by itself. The old bot would go on sending us messages, which we refuse, because each install makes a new
+ * secret. And its button would still open our page, which then refuses everybody: it only accepts visitors of the new bot.
+ *
+ * The old bot itself stays in Telegram. Bots that people created through it keep running, because each of them has a token and a program
+ * of its own.
+ */
+async function releaseOldBots(origin) {
+  // All lines with a bot's token end like this. The tokens for Cloudflare don't.
+  for (const line of names().filter((name) => name.endsWith('BOT_TOKEN') && get(name) !== get(MASTER))) {
+    try {
+      const { url } = await telegram('getWebhookInfo', {}, line);
+      if (url !== `${origin}/telegram`) continue; // it is free already, or works for another program
+      await telegram('setChatMenuButton', { menu_button: { type: 'default' } }, line);
+      await telegram('deleteMyCommands', {}, line);
+      // This comes last. If something above fails, the next install still finds the bot connected, and tries again.
+      await telegram('deleteWebhook', {}, line);
+      say(`ok  the bot in the line ${line} no longer belongs to the Bot Shelf`);
+    } catch (error) {
+      // BotShelf already works at this point. So trouble with an old bot, for example a revoked token, is only a note.
+      say(`The bot in the line ${line} could not be disconnected. ${error.message}`);
+    }
+  }
+}
+
 async function install() {
   const { username } = await telegram('getMe');
   await cloudflare.ensurePublicName();
@@ -104,7 +137,7 @@ async function install() {
     start: START,
     modules: packBotShelf().modules,
     bindings: [
-      { type: 'secret_text', name: 'BOT_TOKEN', text: get(TELEGRAM) },
+      { type: 'secret_text', name: 'BOT_TOKEN', text: get(MASTER) },
       { type: 'secret_text', name: 'WEBHOOK_SECRET', text: webhookSecret },
       { type: 'plain_text', name: 'BOT_USERNAME', text: username },
       { type: 'plain_text', name: 'OAUTH_CLIENT_ID', text: clientId },
@@ -142,7 +175,8 @@ async function install() {
   const { can_manage_bots: may } = await telegram('getMe');
   say(may ? 'ok  it may create bots for people'
     : 'TO DO  Open BotFather\'s Mini App, choose this bot, and switch on "Bot Management Mode".');
-  say('\nNow write /start to the bot in Telegram.');
+  await releaseOldBots(origin);
+  say(`\nNow write /start to @${username} in Telegram.`);
 }
 
 async function remove() {

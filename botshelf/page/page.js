@@ -531,14 +531,19 @@ function askAgain(token) {
 const ALWAYS_STORED = 'Like every bot here, it also keeps your Telegram number and the numbers of your latest messages. All of it stays in an '
   + 'account that belongs to you, not with us.';
 
-/** What to say about each kind of access that a bot.json can name. So far there is only one. */
-const WHO = { owner: 'Only you. It refuses everybody else.' };
+/** What to say about who can use a bot. A bot.json names either only the owner, or the owner and groups. */
+const whoCanUse = (access) => (access.includes('group')
+  ? 'You, and everybody in the groups to which you add it. It leaves a group if somebody else adds it.' : 'Only you. It refuses everybody else.');
+
+/** For groups, our shared code keeps some more numbers, see shared/access/groups.js. */
+const STORED_FOR_GROUPS = 'It also keeps the numbers of these groups, and of the people who use it there.';
 
 /** The facts about a bot, as pairs of a title and lines. All of them come from its bot.json. */
 const factsOf = ({ stores, websites, access: who, setup, version }) => [
-  ['What it stores', [stores.length ? stores.join(' ') : 'Nothing that you send it.', ALWAYS_STORED]],
+  ['What it stores', [stores.length ? stores.join(' ') : 'Nothing that you send it.', ALWAYS_STORED,
+    ...(who.includes('group') ? [STORED_FOR_GROUPS] : [])]],
   ['Websites it contacts', [websites.length ? websites.join(', ') : 'None. It talks only to Telegram.']],
-  ['Who can use it', who.map((kind) => WHO[kind] ?? kind)],
+  ['Who can use it', [whoCanUse(who)]],
   ['Questions at the start', setup.length ? setup.map((question) => question.label) : ['None.']],
   ['Version', [version]],
 ];
