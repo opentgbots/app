@@ -775,8 +775,8 @@ The first bot of contract version 3 is built, in the repo `split-expenses`. The 
 - **A test found a gap:** somebody without any expense could leave the list while another person was typing an amount for them. Their name
   was then gone. Now the line brings the names along.
 - **"Paid by" opens a list of names.** In experiment 12, each tap went on to the next person, which takes long in a larger group.
-- **"Change" only shows the division for now.** Changing and deleting come in session 15. Lines that are already in the chat will then work
-  too.
+- **"Change" only shows the division for now.** Deleting comes in session 15, and changing
+  later. Lines that are already in the chat will then work too.
 
 ### Computing time
 
@@ -790,8 +790,8 @@ runs.
 | 3,000 | 44 to 107, and 36 to 65 | 4 to 9 |
 
 Most of it is reading the database, 100 expenses at a time. Adding up and finding the payments takes about 2 ms for 1,000 expenses on a
-computer. A holiday or a year in a shared flat is fine. For more, the bot should keep a running total. That fits to session 15, because
-changing and deleting an expense must correct such a total.
+computer. A holiday or a year in a shared flat is fine. For more, the bot should keep a running total. That comes later,
+because the first groups will not have so many.
 
 ## The picture of the public bot (29 December 2026)
 
