@@ -839,3 +839,14 @@ QR Code, Message Info, Pictures to PDF and Hello World now answer in Italian if 
   different languages, so Split Expenses needs a decision first.
 - **Installed bots stay English** until their owner presses "Update".
 - **Not tried yet:** the Italian texts on a real phone.
+
+### Still open after session 15
+
+The owner had no time left for the last tests, so the next session begins with them. Until then, these things are only tested with played people and invented bots:
+
+- **Nobody has installed Split Expenses from the Bot Shelf on a phone yet.** The copy in the owner's group was installed from the computer.
+- **The link that adds the bot to a group** was corrected in session 14 and hasn't been tried on a phone since.
+- **The button "What I store"** hasn't been pressed in a real group.
+- **The Italian texts** haven't been read on a phone.
+
+A couple of friends get the public bot in the meantime. If something goes wrong for them at one of these places, look there first.
