@@ -33,6 +33,7 @@ FOLDER is a bot's folder, such as ../hello-world. BOT is a folder or the bot's i
 
 Options:
   --tokens FILE       the token file. Needed only if you have more than ${USUAL_FILE}
+  --bot-line NAME     install: the line of the token file with the bot's token. Normally ${TELEGRAM}
   --answer ID=VALUE   answer a setup question. Repeat it for more questions
   --take-over         install: use a Telegram bot that already works for another program
   --yes               remove: don't ask before deleting`;
@@ -62,12 +63,12 @@ const actions = {
     const bot = checkedBot(target);
     const answers = await collectAnswers(installer, bot, options.answer);
     const { username, link } = await installer.install(bot, {
-      botToken: tokens.get(TELEGRAM), answers, takeOver: options['take-over'],
+      botToken: tokens.get(options['bot-line']), answers, takeOver: options['take-over'],
     });
     console.log(`\n${bot.description.name} is installed as @${username}.`);
     if (link) printLink(link);
     else console.log('It already has an owner, who can go on using it.');
-    console.log(`\nThe bot token is no longer needed here. You can empty the line ${TELEGRAM}= in the token file.`);
+    console.log(`\nThe bot token is no longer needed here. You can empty the line ${options['bot-line']}= in the token file.`);
   },
 
   async update({ installer, target, options }) {
@@ -180,6 +181,7 @@ async function main() {
     allowPositionals: true,
     options: {
       tokens: { type: 'string' },
+      'bot-line': { type: 'string', default: TELEGRAM },
       answer: { type: 'string', multiple: true, default: [] },
       'take-over': { type: 'boolean', default: false },
       yes: { type: 'boolean', default: false },

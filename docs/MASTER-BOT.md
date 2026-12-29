@@ -65,6 +65,7 @@ have none.
 
 Do this before anybody uses your master bot.
 
+- `botshelf/picture.jpg`: the picture, so that people can tell your copy from ours.
 - `botshelf/deploy.mjs`: the name and the descriptions, at `TEXTS`. Please don't call your copy "Open-Source Bots" or "OpenTgBots",
   because people would think that it is ours.
 - `botshelf/page/privacy.js`: the privacy policy says who is responsible. For your copy, that is you.
@@ -75,8 +76,8 @@ Do this before anybody uses your master bot.
 
     node botshelf/deploy.mjs
 
-This takes up to three minutes. If it stops halfway, run it again. It also sets the bot's name, its descriptions, its commands and the
-button "Open". At the end, write `/start` to the bot.
+This takes up to three minutes. If it stops halfway, run it again. It also sets the bot's name, its picture, its descriptions, its commands
+and the button "Open". At the end, write `/start` to the bot.
 
 If it prints a line with `TO DO`, do what it says: Telegram then wants you to press a switch in BotFather yourself.
 
@@ -128,7 +129,8 @@ have installed. Nothing changes for them until they press it.
 The name and both descriptions are in `botshelf/deploy.mjs`, at `TEXTS`. Change them there and run the command again, not in BotFather:
 the next run would change them back. Telegram allows only a few such changes a day.
 
-For now, you set the picture in BotFather, with `/setuserpic`. The command doesn't touch it.
+The picture is `botshelf/picture.jpg`, made from `botshelf/picture.svg`. The beginning of the second file says how. The command sets a new picture
+only once. So if you change it in BotFather, your picture stays until the file `picture.jpg` changes.
 
 ## Take it offline
 

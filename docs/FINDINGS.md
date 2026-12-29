@@ -736,7 +736,7 @@ A bot can now ask for groups, see [CONTRACT.md](../shared/contract/CONTRACT.md).
 - **Two hiccups of Cloudflare in the live test.** Right after an install, some data centres answered "Page not found" or "Script not found" (error 1104), with the old
   shared code as well as with the new one for the first of the two. The code of the bot hasn't run then, and Telegram repeats the message. The test now does the
   same. Once, Cloudflare also refused a good token, and we couldn't make that happen again.
-- **Not tried yet:** a real bot of version 3 in a real group. Split Expenses will be the first.
+- **Not tried yet:** a real bot of version 3 in a real group. (Split Expenses was the first, in session 14, see below.)
 
 ## The public bot has its proper name (29 December 2026)
 
@@ -747,4 +747,59 @@ The page now belongs to a new Telegram bot with a name that can stay. The old on
 - **Nothing is lost.** The owner opened the new bot on the iPhone, saw the available bots first, went through "I have been here before" and "Authorize", and had the old
   shelf back.
 - **The guide is in [MASTER-BOT.md](MASTER-BOT.md)**, also for people who want to run their own.
-- **Not automatic yet:** the picture.
+- **Not automatic yet:** the picture. (Since session 14 it is, see below.)
+
+## Split Expenses in a real group (29 December 2026)
+
+The first bot of contract version 3 is built, in the repo `split-expenses`. The owner tried it with a friend in the group from experiment
+12, and reported that it worked.
+
+| What | Result |
+| --- | --- |
+| The start: whose account holds the data, the currency, "I'm in" and "You are already in" | **Works.** Both names appeared on the list |
+| The whole way of an expense: names, a double share, "Write the amount", the suggestion | **Works.** The menu went away by itself. The owner thinks that the friend saw only the finished line |
+| 10.00 with one double share | 3.33 and 6.67, as it should be |
+| Recording a payment, leaving the list when even, and joining again | **Works.** The database shows one expense and one payment, and both people at exactly zero |
+| Leaving with an open amount, both people pressing "paid" at the same moment, a group with a new number, two people with the same name | Tried only with played people |
+| Tests of the bot | 33 passed. Among them 200 invented groups that all end at zero, and a comparison with every other way to pay |
+
+### What we learned
+
+- **A bot can pin a message only as an administrator, and bots that are administrators read everything.** So Split Expenses doesn't ask for
+  that. Its message suggests that somebody pins it.
+- **After a group becomes a supergroup, the buttons of older messages are dead**, because our shared code no longer knows the old number.
+  The bot notices the new number at the next command and sends its message with the buttons again.
+- **The link that adds a bot to a group must end with `?startgroup`.** With `?startgroup=true`, Telegram also posted "/start" in the owner's
+  name. We changed that after the owner had added the bot, so the new link isn't tried yet.
+- **If a posted line can't be counted, the bot says so in the group.** Everybody has seen the line by then and would believe that it counts.
+- **A test found a gap:** somebody without any expense could leave the list while another person was typing an amount for them. Their name
+  was then gone. Now the line brings the names along.
+- **"Paid by" opens a list of names.** In experiment 12, each tap went on to the next person, which takes long in a larger group.
+- **"Change" only shows the division for now.** Changing and deleting come in session 15. Lines that are already in the chat will then work
+  too.
+
+### Computing time
+
+On the real Cloudflare, with invented expenses that twelve people share. The free plan allows 10 ms, and Cloudflare stopped none of the
+runs.
+
+| Expenses | "Who owes whom", in ms, two test runs | Each suggestion while typing |
+| --- | --- | --- |
+| 300 | 6 to 10, and 7 to 13. The first time in a fresh program 16 and 22 | 2 to 4 |
+| 1,000 | 19 to 40. In the second run, only two reports arrived: 12 and 14 | 4 to 15 |
+| 3,000 | 44 to 107, and 36 to 65 | 4 to 9 |
+
+Most of it is reading the database, 100 expenses at a time. Adding up and finding the payments takes about 2 ms for 1,000 expenses on a
+computer. A holiday or a year in a shared flat is fine. For more, the bot should keep a running total. That fits to session 15, because
+changing and deleting an expense must correct such a total.
+
+## The picture of the public bot (29 December 2026)
+
+The owner chose it from four rounds of drafts: a blue robot with a leather top hat and brass goggles, and small robots that climb out of the
+ground around it. These have the shapes of the robots on the Bot Shelf.
+
+- **The setup script sets it**, with `setMyProfilePhoto`, and only if the file has changed. Telegram packs every picture anew, so it can't
+  tell us whether it has ours already. The fingerprint of the last one is therefore kept in the running version of the program.
+- **Checked:** Telegram gave the picture back as it should look, and a second run of the script didn't set it again.
+- **A trap in our live test is gone.** Its part "groups" switched off writing behind the bot's name at the test bot and left it so. That
+  would have broken Split Expenses there.

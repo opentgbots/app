@@ -5,7 +5,8 @@
  *   qr       the QR code bot gets links of different lengths. Cloudflare reports how long it computes
  *   info     Message Info gets a message of its owner, forwarded ones of all kinds, and a person picked with the button
  *   pdf      Pictures to PDF gets photos, an album, files and presses of its buttons, from a second program that plays Telegram
- *   groups   the test bot gets the settings for groups at the real Telegram, and loses the one for typing behind its name again
+ *   split    Split Expenses adds up hundreds of invented expenses of twelve people. Cloudflare reports how long it computes
+ *   groups   the test bot gets the settings for groups at the real Telegram, and afterwards the one for typing that it had before
  *   form     the real Telegram reads the form in which files are sent, and the answers of two bots. We also fetch a file from it
  *
  * It plays Telegram itself, with an invented bot token, so no real person or bot is involved. Only "form" and "groups" ask the real
@@ -81,7 +82,8 @@ async function withBot(place, work) {
   let updates = 0;
   /**
    * Deliver a message from person 1, as Telegram would. `content` is what the message has besides its writer and its chat, for
-   * example { text: 'hi' }. Returns the verdict of the access check, such as "owner".
+   * example { text: 'hi' }. For anything else than a message, it is { update: … } with the whole content of the update. Returns the
+   * verdict of the access check, such as "owner".
    */
   async function write(content) {
     updates += 1;
@@ -92,7 +94,7 @@ async function withBot(place, work) {
     const answer = await fetch(webhook.url, {
       method: 'POST',
       headers: { 'X-Telegram-Bot-Api-Secret-Token': webhook.secret_token, 'User-Agent': 'otb-test/1.0' },
-      body: JSON.stringify({ update_id: number, message: { date: 1, from: { id: 1, first_name: 'Ann' }, chat: { id: 1, type: 'private' }, ...content } }),
+      body: JSON.stringify({ update_id: number, ...(content.update ?? { message: { date: 1, from: { id: 1, first_name: 'Ann' }, chat: { id: 1, type: 'private' }, ...content } }) }),
     }).catch(() => null);
     // Right after an install, some of Cloudflare's computers don't know the bot or its secret yet. Telegram tries again then. It
     // also does so if the connection breaks, which leaves us without any answer.
@@ -216,9 +218,63 @@ const info = () => withBot('live-info', async ({ installer, write, open }) => {
   say(`      ${reports.map(({ cpuTime }) => cpuTime).join(', ')} ms of computing, in this order. Reports: ${reports.length} of ${kinds.length}`);
 });
 
+/** How many expenses Split Expenses has to add up. The first is a holiday, the last are years of a shared flat. */
+const EXPENSES = [300, 1000, 3000];
+
+/**
+ * Split Expenses with many expenses. One copy of the bot is in three groups, one for each number. The expenses are written into the database
+ * directly, exactly as the bot would have stored them. As with the QR code bot, the real Telegram refuses only the invented token, after
+ * everything is computed.
+ */
+const split = () => withBot('live-split', async ({ installer, write, open }) => {
+  const { link } = await installer(readShared()).install(readBot(botFolder('split-expenses')), { botToken: '1:invented', place: 'live-split' });
+  check('Split Expenses gets its owner', await open(link), 'claimed');
+  const { uuid } = await w.findDatabase('otb-live-split');
+  const people = Array.from({ length: 12 }, (_, i) => i + 1); // for so many people, the bot still tries all combinations
+  // Everybody can have only one open menu. So in each group, somebody else is typing.
+  const places = EXPENSES.map((count, i) => ({ count, chat: { id: -100 - i, type: 'supergroup' }, from: { id: i + 1, is_bot: false, first_name: 'Ann' } }));
+  await Promise.all(places.map(async ({ count, chat: { id: group }, from }) => {
+    const rows = [
+      [`g/${group}/info`, { owner: { id: 1, name: 'Ann' }, currency: 'EUR', start: 1, chat_id: group }],
+      ...people.map((id) => [`g/${group}/people/${id}`, { name: `Person ${id}`, since: id, left: false }]),
+      ...Array.from({ length: count }, (_, i) => {
+        const amount = 1200 + 12 * i; // can be divided by twelve
+        const at = 1790000000 + i;
+        return [`g/${group}/entries/${at}-invented${i}`, { amount, reason: 'Pizza at La bella Italia', payer: (i * i) % 11 + 1, shares: people.map((id) => [id, amount / 12]), by: 1, at }];
+      }),
+      [`draft/${from.id}`, { group, chat_id: group, currency: 'EUR', payer: 1, choosingPayer: false, weights: people.map((id) => [id, 1]), menu: 7 }],
+    ].map(([key, value]) => [key, JSON.stringify(value)]);
+    await w.sql(uuid, `INSERT INTO otb_groups (id, chat_id, open) VALUES (${group}, ${group}, 1); INSERT INTO otb_people (person_id, group_id) VALUES (${from.id}, ${group});`);
+    // The rows travel as one text, and the database takes them apart again. json_each gives one row for each part of a list.
+    for (let i = 0; i < rows.length; i += 200) {
+      await w.sql(uuid, 'INSERT INTO otb_kv (key, value) SELECT value ->> 0, value ->> 1 FROM json_each(?)', [JSON.stringify(rows.slice(i, i + 200))]);
+    }
+  }));
+
+  const { reports, stop } = await listen('otb-live-split');
+  /** Do one thing six times, and say how long Cloudflare computed for it. */
+  const scene = async (what, update, refused) => {
+    reports.length = 0;
+    const verdicts = [];
+    for (let i = 0; i < 6; i += 1) { verdicts.push(await write({ update })); await sleep(300); }
+    for (let i = 0; i < 6 && reports.length < 6; i += 1) await sleep(1000);
+    check(`Split Expenses, ${what}: the bot computed everything and wanted to call ${refused}`,
+      [verdicts.every((verdict) => verdict === 'member'), reports.length > 0,
+        reports.every(({ logs, exceptions, outcome }) => outcome === 'ok' && JSON.stringify([logs, exceptions]).includes(`Telegram refused ${refused}: 401`))], [true, true, true]);
+    say(`      ${what}: ${reports.map(({ cpuTime }) => cpuTime).join(', ')} ms of computing, in this order. Reports: ${reports.length} of 6`);
+  };
+  for (const { count, chat, from } of places) {
+    await scene(`${count} expenses, who owes whom`, { callback_query: { id: 'x', from, data: 'owes', chat_instance: `y${count}`, message: { message_id: 1, chat } } }, 'sendMessage');
+    await scene(`${count} expenses, typing an amount`, { inline_query: { id: 'x', from, query: '33.50 Pizza', offset: '', chat_type: 'supergroup' } }, 'answerInlineQuery');
+  }
+  stop();
+});
+
 /** Does the real Telegram accept the settings that the installer makes for a bot in groups, and does it remember them? */
 async function groups() {
   const telegram = createTelegram(token(TEST_BOT), fetch);
+  // A bot that is installed with the test bot may need this one. So it gets back what it had.
+  const { supports_inline_queries: before } = await telegram.getMe();
   /** The three settings, as Telegram tells them. */
   const settings = async () => {
     const { can_join_groups: join, can_read_all_group_messages: readAll, supports_inline_queries: typing } = await telegram.getMe();
@@ -228,6 +284,7 @@ async function groups() {
   check('Telegram has the settings for a bot in groups', await settings(), { join: true, readAll: false, typing: true });
   await telegram.setMySettings({ supports_inline_queries: false });
   check('a setting that isn\'t named stays as it is', await settings(), { join: true, readAll: false, typing: false });
+  await telegram.setMySettings({ supports_inline_queries: before });
 }
 
 /**
@@ -470,13 +527,16 @@ async function pdf() {
 }
 
 /** The scenes, and how the names of their programs on Cloudflare begin. "form" and "groups" need none. */
-const SCENES = { update: [update, 'otb-live-hello'], qr: [qr, 'otb-live-qr'], info: [info, 'otb-live-info'], pdf: [pdf, 'otb-live-pdf'], groups: [groups, null], form: [form, null] };
+const SCENES = { update: [update, 'otb-live-hello'], qr: [qr, 'otb-live-qr'], info: [info, 'otb-live-info'], split: [split, 'otb-live-split'], pdf: [pdf, 'otb-live-pdf'], groups: [groups, null], form: [form, null] };
 const names = process.argv.length > 2 ? process.argv.slice(2) : Object.keys(SCENES);
 const unknown = names.filter((name) => !Object.hasOwn(SCENES, name));
 if (unknown.length) throw new Error(`There is no "${unknown.join('", "')}". There are: ${Object.keys(SCENES).join(', ')}`);
 
-// The scenes don't depend on each other, so they run at the same time.
-await Promise.all(names.map((name) => SCENES[name][0]().catch((error) => check(`${name} ran to its end: ${error.stack}`, false, true))));
+/** Run some scenes at the same time. They don't depend on each other. */
+const together = (some) => Promise.all(some.map((name) => SCENES[name][0]().catch((error) => check(`${name} ran to its end: ${error.stack}`, false, true))));
+// A free Cloudflare account holds ten databases. The other scenes need seven together, so "split" waits until those are gone.
+await together(names.filter((name) => name !== 'split'));
+await together(names.filter((name) => name === 'split'));
 // Look only for what these scenes made, because the others may be running in another window.
 const prefixes = names.map((name) => SCENES[name][1]).filter(Boolean);
 const left = await w.listOurs();

@@ -18,11 +18,13 @@
  * References:
  *   https://core.telegram.org/bots/api#setmysettings
  *   https://core.telegram.org/bots/api#setmyname
+ *   https://core.telegram.org/bots/api#setmyprofilephoto
  *   https://core.telegram.org/bots/api#setmycommands
  *   https://developers.cloudflare.com/fundamentals/oauth/create-an-oauth-client/
  */
 
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { waitUntilSteady } from '../command/steady.mjs';
 import { CLOUDFLARE, MASTER, USUAL_FILE, readTokenFile } from '../command/tokens.mjs';
 import { createCloudflare } from '../installer/cloudflare.js';
@@ -37,6 +39,8 @@ const TEXTS = [
   ['Description', 'description', 'Pick an open-source bot and get your own private copy of it. No coding needed.\n\nPress "Start" to open your Bot Shelf.'],
   ['ShortDescription', 'short_description', 'Your own private copies of open-source bots. No coding needed.'],
 ];
+/** The bot's picture. picture.svg says how to change it. */
+const PICTURE = readFileSync(new URL('./picture.jpg', import.meta.url));
 /** The same two permissions as in experiment 8: programs and databases. */
 const SCOPES = ['workers-scripts.write', 'd1.write'];
 
@@ -55,6 +59,35 @@ async function telegram(method, parameters = {}, line = MASTER) {
   const { ok, result, description } = await response.json();
   if (!ok) throw new Error(`Telegram refused ${method}: ${description}`);
   return result;
+}
+
+/**
+ * Set the bot's picture, if it isn't the present one.
+ *
+ * Telegram can't tell us whether it has this picture already, because it packs every picture anew. So the running version of our program
+ * holds the fingerprint of the picture that was set last, together with the name of the bot.
+ *
+ * @param {string} username
+ * @returns {Promise<string>} the fingerprint of the picture that the bot has now, or an empty text if it could not be set
+ */
+async function setPicture(username) {
+  const fingerprint = createHash('sha256').update(PICTURE).digest('hex');
+  const known = Object.fromEntries(((await cloudflare.runningVersion(NAME))?.bindings ?? []).map(({ name, text }) => [name, text]));
+  if (known.PICTURE === fingerprint && known.BOT_USERNAME === username) return fingerprint;
+  // A picture can only be sent as a form with a file. The first field says that the picture is in the field called "file".
+  const form = new FormData();
+  form.set('photo', JSON.stringify({ type: 'static', photo: 'attach://file' }));
+  form.set('file', new Blob([PICTURE], { type: 'image/jpeg' }), 'picture.jpg');
+  try {
+    const { ok, description } = await (await fetch(`https://api.telegram.org/bot${get(MASTER)}/setMyProfilePhoto`, { method: 'POST', body: form })).json();
+    if (!ok) throw new Error(description);
+    say('ok  the bot has its picture');
+    return fingerprint;
+  } catch (error) {
+    // The bot works without a picture too, so this doesn't stop the install. The next run tries again.
+    say(`The picture could not be set. ${error.message}`);
+    return '';
+  }
 }
 
 /** Call the part of Cloudflare that knows the apps with an "Authorize" page. */
@@ -131,6 +164,7 @@ async function install() {
   const clientId = await registerApp(origin);
   say('ok  registered at Cloudflare for the "Authorize" page');
 
+  const picture = await setPicture(username); // before the upload, because the new version remembers the result
   const webhookSecret = randomBytes(32).toString('hex');
   const version = randomBytes(8).toString('hex');
   await cloudflare.uploadVersion(NAME, {
@@ -142,6 +176,7 @@ async function install() {
       { type: 'plain_text', name: 'BOT_USERNAME', text: username },
       { type: 'plain_text', name: 'OAUTH_CLIENT_ID', text: clientId },
       { type: 'plain_text', name: 'VERSION', text: version },
+      { type: 'plain_text', name: 'PICTURE', text: picture }, // only for the next run of this script, see `setPicture`
       { type: 'durable_object_namespace', name: 'MAILBOX', class_name: 'Mailbox' }, // see mailbox.js
     ],
     memory: ['Mailbox'],
