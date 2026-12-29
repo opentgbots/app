@@ -10,6 +10,9 @@
  *   /stage/window/silent   the window never tells us anything
  *   /stage/window/yes      back to normal
  *
+ * To revoke the token of the bot whose token you pasted: /stage/revoke. Its new token is then 1000:new-token-for-tests. To see bots that
+ * were installed before they could say anything about their token: /stage/edition/old, and /stage/edition/new for back to normal.
+ *
  * To see a page that can't start: /stage/files/no, and /stage/files/yes for back to normal.
  *
  * Usage: node tests/live/stage.mjs, then open http://localhost:8790
@@ -76,6 +79,14 @@ async function stage(url, body) {
     return world.send(url.searchParams.get('at'), { method: 'POST', body: JSON.stringify(fields) });
   }
   // Telegram's window for creating a bot: somebody confirms the name after a moment, and Telegram tells our server.
+  if (url.pathname === '/stage/revoke') {
+    world.botToken = '1000:new-token-for-tests';
+    return new Response(`Revoked. The new token is ${world.botToken}`);
+  }
+  if (url.pathname.startsWith('/stage/edition/')) {
+    world.oldEdition = url.pathname.endsWith('/old');
+    return new Response(`Bots have the old shared code: ${world.oldEdition}`);
+  }
   if (url.pathname.startsWith('/stage/files/')) {
     filesWork = url.pathname.endsWith('/yes');
     return new Response(`The bots' files now work: ${filesWork}`);

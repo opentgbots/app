@@ -28,9 +28,11 @@ const ADDRESS_MS = 180_000;
  * earlier than in others, so for about 30 seconds good and bad answers can alternate.
  */
 const NEW_ADDRESS_ANSWERS = 5;
-/** How patiently we ask whether a bot is running: so many requests at once, and so many times. */
-const AWAKE_AT_ONCE = 5;
-const AWAKE_ROUNDS = 6;
+/** How patiently we ask how a bot is: so many requests at once, and so many times. */
+const ASK_AT_ONCE = 5;
+const ASK_ROUNDS = 6;
+/** After so many rounds in which Telegram refused the bot's token, and never accepted it, we believe it. */
+const REFUSED_ROUNDS = 2;
 /** How long we wait for the cleanup program. Its address already works, so this is short. */
 const CLEANUP_MS = 60_000;
 
@@ -80,6 +82,12 @@ function readTag(version) {
   const parts = version?.annotations?.['workers/tag']?.split(' ') ?? [];
   return parts.length === 3 ? { id: parts[0], version: parts[1], shared: parts[2] } : null;
 }
+
+/**
+ * The address at which a bot says whether Telegram still accepts its token, see shared/adapter/start.js.
+ * @param {string} url the bot's public address
+ */
+const tokenAddress = (url) => new URL('/token', url).href;
 
 /** Read a connection that isn't secret, such as the bot's username. */
 const readConnection = (version, name) => version?.bindings?.find((binding) => binding.name === name)?.text;
@@ -370,8 +378,10 @@ export function createInstaller({
     onStep('database');
 
     await upload(bot, place, CONNECTIONS.map((connection) => ({ type: 'inherit', name: connection })));
-    const { ready } = await askUntil(program.subdomain.url, {},
-      (status, body) => body === `OpenTgBots: ${labelOf(description)}`, ADDRESS_MS);
+    // The version number alone wouldn't prove enough: often the bot stays the same, and only our shared code is newer. The older
+    // shared code doesn't add the part about the token. Whether the token works makes no difference here: an update never needs it.
+    const { ready } = await askUntil(tokenAddress(program.subdomain.url), {},
+      (status, body) => body.startsWith(`OpenTgBots: ${labelOf(description)}, token `), ADDRESS_MS);
     if (!ready) throw new InstallerError('not-ready', 'The new version doesn\'t answer yet. Look again in a few minutes.');
     onStep('address');
     return { from: readTag(running).version, to: description.version };
@@ -488,27 +498,49 @@ export function createInstaller({
     }));
   }
 
-  /** Does the bot answer at its public address? A "yes" comes at once, a "no" only after some seconds. */
-  async function isAwake(place) {
-    /** Ask once. Every error counts as "no". */
-    const answers = async (url) => {
+  /**
+   * How is an installed bot? We ask the bot itself, at its public address.
+   *
+   * "running" comes at once. Everything else takes some seconds, because we ask again to be sure.
+   *
+   * @param {string} place
+   * @returns {Promise<'running' | 'refused' | 'old' | 'silent'>}
+   *   'refused': the program runs, but Telegram no longer accepts the bot's token, so the bot can't answer anybody. The token was
+   *     revoked, or the bot was deleted in Telegram. Installing it again in the same place with its new token repairs it
+   *   'old': it answers, but its shared code is too old to say anything about its token. An update solves that
+   *   'silent': it doesn't answer, or it can't reach Telegram
+   */
+  async function stateOf(place) {
+    /** Ask once. Every error counts as "silent". */
+    const ask = async (url) => {
       try {
         const response = await send(url, { headers: { 'User-Agent': 'OpenTgBots/1.0' } });
-        return (await response.text()).startsWith('OpenTgBots: ');
+        const body = await response.text();
+        if (!body.startsWith('OpenTgBots: ')) return 'silent';
+        const token = body.split(', token ')[1];
+        return token ? { accepted: 'running', refused: 'refused' }[token] ?? 'silent' : 'old';
       } catch {
-        return false;
+        return 'silent';
       }
     };
     const url = await cloudflare.addressOf(nameOf(place)).catch(() => null);
-    if (!url) return false;
-    // For about half a minute after an install, many of Cloudflare's data centres don't know the new address yet, so a
-    // healthy bot often seems to be missing. One good answer proves that it runs. Only many bad ones mean that it doesn't.
+    if (!url) return 'silent';
+    // For about half a minute after an install, many of Cloudflare's data centres don't know the new address yet, and after a change some
+    // still run the version before. So a healthy bot can seem to be missing, old or without a good token. One good answer proves that it
+    // runs, because Telegram never accepts a revoked token again. Only many bad answers mean that something is wrong.
+    const seen = new Set();
+    let refused = 0; // in so many rounds, Telegram refused the token
     for (let round = 1; ; round += 1) {
-      if ((await Promise.all(Array.from({ length: AWAKE_AT_ONCE }, () => answers(url)))).includes(true)) return true;
-      if (round === AWAKE_ROUNDS) return false;
+      const answers = await Promise.all(Array.from({ length: ASK_AT_ONCE }, () => ask(tokenAddress(url))));
+      if (answers.includes('running')) return 'running';
+      for (const answer of answers) seen.add(answer);
+      if (answers.includes('refused')) refused += 1;
+      if (refused === REFUSED_ROUNDS || round === ASK_ROUNDS) break;
       await pause(1000);
     }
+    // The answer that tells us most wins.
+    return ['refused', 'old', 'silent'].find((state) => seen.has(state));
   }
 
-  return { install, update, check, remove, newLink, openQuestions, list, isAwake };
+  return { install, update, check, remove, newLink, openQuestions, list, stateOf };
 }

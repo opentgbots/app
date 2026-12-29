@@ -218,10 +218,14 @@ test('the relay goes only where the installer needs to go', async () => {
     `/api/cloudflare/accounts/${ACCOUNT}/workers/workers/otb-a/../../../members`, `/api/cloudflare/accounts/${ACCOUNT}%2Fmembers`,
     '/api/bot?at=https://example.com', '/api/bot?at=http://otb-a.b.workers.dev', '/api/bot?at=https://otb-a.b.workers.dev.example.com',
     '/api/bot?at=https://example.com/otb-a.b.workers.dev', '/api/bot?at=https://otb-a.b.workers.dev/path', '/api/bot',
+    '/api/bot?at=https://otb-a.b.workers.dev/token/more', '/api/bot?at=https://otb-a.b.workers.dev/token?a=b', '/api/bot?at=https://otb-a.b.workers.devtoken',
   ];
   for (const path of refused) assert.equal((await ask(path, {})).status, 400, path);
   assert.equal(calls.length, 0);
   assert.equal((await ask(`/api/cloudflare/accounts/${ACCOUNT}/workers/workers/otb-a`, {})).status, 200);
+  for (const at of ['https://otb-a.b.workers.dev', 'https://otb-a.b.workers.dev/', 'https://otb-a.b.workers.dev/token']) {
+    assert.equal((await ask(`/api/bot?at=${at}`, {})).status, 200, at);
+  }
 });
 
 test('the relay passes on only the headers that are needed, in both directions', async () => {
@@ -263,6 +267,7 @@ test('the installer works from the page: install, open, check, update, remove', 
   assert.equal(await world.open(1, link), 'claimed');
   assert.equal((await installer.check(bot)).same, true);
   assert.deepEqual(await installer.update(bot), { from: '1.0.0', to: '1.0.0' });
+  assert.equal(await installer.stateOf('test-bot'), 'running');
   assert.deepEqual(await installer.remove('test-bot'), { telegram: 'disconnected' });
   assert.deepEqual(await installer.list(), []);
 });

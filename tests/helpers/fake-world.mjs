@@ -34,6 +34,7 @@ export function fakeWorld() {
     otherBots: new Map(), // token -> { id, username, webhook }: more bots of the same person, see addBot
     heard: [], // the texts that reached the bot's own function
     calls: [], // every web request, as "METHOD address"
+    oldEdition: false, // true: installed bots have shared code from before bots could say anything about their token
     slow: 0, // so many requests to a public address fail before it works
     breakAt: null, // { call: number, after: boolean }: the connection breaks at this request, before or after it
     hiccup: null, // { call: number, after: boolean, times: number }: from this request on, Cloudflare answers so many times with
@@ -63,7 +64,8 @@ export function fakeWorld() {
   // --- The programs that are installed ----------------------------------------------------------
   async function visit(url, options) {
     if (world.slow > 0) { world.slow -= 1; throw new Error('this address doesn\'t exist yet'); }
-    const program = [...world.programs.values()].find((one) => one.subdomain.url === url);
+    // Everything after the address, such as "/token", is for the program itself.
+    const program = [...world.programs.values()].find((one) => one.subdomain.url === new URL(url).origin);
     const version = program?.running;
     if (!version) return new Response('there is nothing here', { status: 404 });
     const env = Object.fromEntries(version.bindings.map((binding) => [binding.name,
@@ -72,6 +74,7 @@ export function fakeWorld() {
       globalThis.fetch = send; // the cleanup program uses the normal fetch, which leads to our Telegram here
       return cleanupProgram.fetch(new Request(url, options), env);
     }
+    if (world.oldEdition) url = new URL(url).origin; // the older code gave the same answer at every address
     const label = JSON.parse(version.texts['start.js'].match(/, (".*")\);/)[1]);
     return createStart({ message: (message) => { world.heard.push(message.text); } }, label, send).fetch(new Request(url, options), env);
   }

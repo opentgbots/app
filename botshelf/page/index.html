@@ -134,8 +134,8 @@
         </div>
         <p class="hint">Telegram creates it for you, and it belongs to you. Good to know: we, the makers of Open-Source Bots, could also control a bot that is created this way. We don't do that.</p>
         <details>
-          <summary>I don't want that to be possible</summary>
-          <p>Create a bot in <a id="botfather" href="https://t.me/BotFather">BotFather</a> and paste its token here.</p>
+          <summary>Set up manually (only you control the bot)</summary>
+          <p>Create a bot in <a id="botfather" href="https://t.me/BotFather">BotFather</a> and paste its token here. We don't keep the token, and we can't fetch it later.</p>
           <input id="token" type="password" autocomplete="off" aria-label="Token from BotFather" placeholder="123456:ABC…">
           <button id="paste" class="quiet">Use this token</button>
         </details>
@@ -153,6 +153,26 @@
 
     <section id="bot" hidden>
       <div class="middle"><div id="bot-robot"></div><h1 id="bot-name"></h1><p id="bot-line" class="hint"></p></div>
+      <!-- Visible if Telegram no longer accepts the bot's token. Telegram doesn't tell us whether the token was revoked or the bot deleted,
+           so both ways on are here. -->
+      <div id="refused" class="card" hidden>
+        <h2>This bot needs its new token</h2>
+        <p>Telegram no longer accepts the old one, so the bot can't answer. This happens after you revoke the token in BotFather.</p>
+        <!-- Only for bots that we offer. For others, we don't have the code. -->
+        <div id="reconnect">
+          <ol>
+            <li>Open BotFather and choose <strong id="refused-name"></strong>.</li>
+            <li>Copy its token.</li>
+            <li>Paste it here. Your data and settings stay.</li>
+          </ol>
+          <button id="to-botfather" class="quiet">Open BotFather</button>
+          <input id="new-token" type="password" autocomplete="off" aria-label="New token from BotFather" placeholder="123456:ABC…">
+          <button id="use-new-token">Connect it again</button>
+        </div>
+        <p class="hint">Did you delete the bot in Telegram? Then press "Remove" below.</p>
+      </div>
+      <!-- Visible for a bot that was installed before bots could say whether their token works. -->
+      <p id="outdated" class="hint" hidden>Please press "Update" once. Until then, your Bot Shelf can't see whether this bot's token still works.</p>
       <button id="open">Open my bot</button>
       <div class="list">
         <button id="check">Check code<small>Is it exactly the published code?</small></button>

@@ -12,7 +12,7 @@
 import { realFetch } from './network.js';
 import { checkAccess, fingerprint } from '../access/access.js';
 import { accessStore } from '../access/d1-store.js';
-import { createApi } from './api.js';
+import { BotApiError, createApi } from './api.js';
 import { isFirstTime } from './once.js';
 
 /** What the shared code itself says to people. */
@@ -38,6 +38,26 @@ async function isFromTelegram(request, secret) {
 }
 
 /**
+ * Does Telegram still accept the bot's token? Only the bot itself can find out, because nobody else keeps the token.
+ *
+ * Telegram refuses a token after its owner has revoked it in BotFather, and also after the whole bot was deleted there. We can't tell
+ * the two apart.
+ *
+ * @param {object} api
+ * @returns {Promise<'accepted' | 'refused' | 'unknown'>} "unknown" if Telegram couldn't be reached or had another problem
+ */
+async function tokenState(api) {
+  try {
+    // Telegram recommends this call for testing a token. It changes nothing. https://core.telegram.org/bots/api#getme
+    await api.getMe();
+    return 'accepted';
+  } catch (error) {
+    // 401 means "unknown token". Telegram answers 404 if the token doesn't even have the right shape.
+    return error instanceof BotApiError && [401, 404].includes(error.code) ? 'refused' : 'unknown';
+  }
+}
+
+/**
  * Make the program for one bot.
  *
  * @param {Record<string, Function>} handlers the bot's functions by kind of update, for example { message }
@@ -49,11 +69,15 @@ export function createStart(handlers, label, send = realFetch) {
   return {
     /** Cloudflare calls this for every request. `env` holds the bot token, the secret and the database. */
     async fetch(request, env) {
-      // A visit from a browser, or from the installer.
-      if (request.method !== 'POST') return new Response(`OpenTgBots: ${label}`);
+      const api = createApi(() => env.BOT_TOKEN, send);
+      // A visit from a browser, or from the installer. The address /token also says whether the bot's token still works. It never says
+      // the token itself, so everybody may ask.
+      if (request.method !== 'POST') {
+        const more = new URL(request.url).pathname === '/token' ? `, token ${await tokenState(api)}` : '';
+        return new Response(`OpenTgBots: ${label}${more}`);
+      }
       if (!(await isFromTelegram(request, env.WEBHOOK_SECRET))) return new Response('refused', { status: 403 });
 
-      const api = createApi(() => env.BOT_TOKEN, send);
       // If the database fails here, the error reaches Cloudflare, which answers with status 500. Telegram then
       // sends the same update again later. That is safe, because the bot hasn't done anything yet.
       const { who, update } = await checkAccess(await request.json(), accessStore(env.DB));

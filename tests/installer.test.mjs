@@ -325,6 +325,52 @@ test('after a token leaked, installing with the new one keeps the owner and the 
   assert.deepEqual(await installer.remove('test-bot'), { telegram: 'disconnected' });
 });
 
+test('a bot whose token was revoked is noticed, also after an update, and the new token repairs it', async () => {
+  const world = fakeWorld();
+  const installer = installerFor(world);
+  const { link } = await installer.install(bot(), { botToken: BOT_TOKEN });
+  await world.open(1, link);
+  assert.equal(await installer.stateOf('test-bot'), 'running');
+  world.botToken = '1000:new-token';
+  assert.equal(await installer.stateOf('test-bot'), 'refused');
+  // Neither of these needs the token, so they work and can't notice anything. That is why the page asks for the state as well.
+  assert.equal((await installer.check(bot())).same, true);
+  await installer.update(bot('1.1.0'));
+  assert.equal(await installer.stateOf('test-bot'), 'refused');
+  await installer.install(bot('1.1.0'), { botToken: world.botToken });
+  assert.equal(await installer.stateOf('test-bot'), 'running');
+  assert.equal(await world.write(1, 'hello'), 'owner');
+});
+
+test('a bot with older shared code is asked for an update, which waits until the new code answers', async () => {
+  const world = fakeWorld();
+  const installer = installerFor(world, { pause: async () => { rounds += 1; if (rounds === 10) world.oldEdition = false; } });
+  let rounds = -100;
+  await installer.install(bot(), { botToken: BOT_TOKEN });
+  world.oldEdition = true;
+  assert.equal(await installer.stateOf('test-bot'), 'old');
+  // The version of the bot is the same before and after. For ten seconds, the old code still answers.
+  rounds = 0;
+  await installer.update(bot());
+  assert.equal(rounds, 10);
+  assert.equal(await installer.stateOf('test-bot'), 'running');
+});
+
+test('while a repaired bot still answers with its old token in some places, one good answer is enough', async () => {
+  const world = fakeWorld();
+  await installerFor(world).install(bot(), { botToken: BOT_TOKEN });
+  /** The bot gives these answers in turn, and then the last one again and again. */
+  const stateFrom = (answers) => installerFor(world, {
+    send: (url, options) => (url.endsWith('/token')
+      ? new Response(`OpenTgBots: test-bot 1.0.0${answers.length > 1 ? answers.shift() : answers[0]}`) : world.send(url, options)),
+  }).stateOf('test-bot');
+  const [good, bad, old, unsure] = [', token accepted', ', token refused', '', ', token unknown'];
+  assert.equal(await stateFrom([bad, bad, old, bad, good, bad]), 'running');
+  assert.equal(await stateFrom([bad, bad, bad, bad, bad, bad, good]), 'running', 'one round of refusals isn\'t enough');
+  assert.equal(await stateFrom([old, unsure, bad]), 'refused');
+  assert.equal(await stateFrom([unsure]), 'silent', 'a bot that can\'t reach Telegram can\'t answer anybody');
+});
+
 test('mistakes are explained before anything is created, and never show a token', async () => {
   const wrongToken = 'not-the-right-token';
   const tries = [
@@ -371,10 +417,10 @@ test('the same bot can be installed twice, and each copy has its own life', asyn
   assert.deepEqual(await installer.update(bot('1.1.0'), { place: places[1] }), { from: '1.0.0', to: '1.1.0' });
   assert.equal((await installer.check(bot(), { place: places[0] })).same, true, 'the first one has not changed');
   await installer.remove(places[1]);
-  assert.equal(await installer.isAwake(places[0]), true);
-  assert.equal(await installer.isAwake(places[1]), false);
+  assert.equal(await installer.stateOf(places[0]), 'running');
+  assert.equal(await installer.stateOf(places[1]), 'silent');
   world.slow = 12; // a new address: most requests fail at first
-  assert.equal(await installer.isAwake(places[0]), true, 'a few failures don\'t mean that a bot is down');
+  assert.equal(await installer.stateOf(places[0]), 'running', 'a few failures don\'t mean that a bot is down');
   assert.equal(await world.write(1, 'still there?'), 'owner');
 
   // One bot can't be updated with the code of another.

@@ -38,7 +38,7 @@ const DELETE_A_BOT = 'https://t.me/BotFather?start=deletebot';
 
 /** The steps of an install in the installer's order, in words for people. */
 const STEPS = {
-  'telegram-checked': 'Look at your new bot',
+  'telegram-checked': 'Look at your bot in Telegram',
   database: 'Make a place for its data',
   program: 'Make a place for its program',
   uploaded: 'Upload the bot',
@@ -275,6 +275,22 @@ function kindOf({ id, place }) {
   return published(kind)?.name ?? kind;
 }
 
+/** What the shelf says about each answer of `stateOf`, and the colour of the dot beside it. */
+const STATES = {
+  running: ['Running', 'good'],
+  refused: ['Needs a new token', 'bad'],
+  old: ['Please update', ''],
+  silent: ['Not answering', 'bad'],
+};
+
+const states = new Map(); // place -> what we last asked about this bot, as a promise of one of the words in STATES
+/** Ask a bot how it is. This can take some seconds, so nothing waits for it unless it has to. */
+function askState(place) {
+  const answer = inAccount((installer) => installer.stateOf(place)).catch(() => 'silent');
+  states.set(place, answer);
+  return answer;
+}
+
 /** One place on the shelf. */
 function placeOnShelf(one) {
   const { place, username, version, leaving } = one;
@@ -282,11 +298,12 @@ function placeOnShelf(one) {
   const state = make('small', version ? 'Looking…' : leaving ? 'Half removed' : 'Half installed', `state ${version ? '' : 'bad'}`);
   button.append(robot(place), make('strong', version ? `@${username}` : 'Unfinished'), make('small', kindOf(one), 'kind'), state);
   button.addEventListener('click', () => openBot(place));
-  // Ask the bot itself whether it is running. The shelf is already visible meanwhile.
+  // Ask the bot itself how it is. The shelf is already visible meanwhile.
   if (version) {
-    inAccount((installer) => installer.isAwake(place)).catch(() => false).then((awake) => {
-      state.textContent = awake ? 'Running' : 'Not answering';
-      state.className = `state ${awake ? 'good' : 'bad'}`;
+    askState(place).then((answer) => {
+      const [text, look] = STATES[answer];
+      state.textContent = text;
+      state.className = `state ${look}`;
     });
   }
   const wrap = document.createElement('div');
@@ -332,9 +349,27 @@ function openBot(place) {
   part('bot-line').textContent = version ? `${known?.name ?? id}, version ${version}${newer ? `. Version ${known.version} is available` : ''}${known ? '' : '. We don\'t offer this bot here, so we can\'t check or update it'}`
     : leaving ? 'Its removal was interrupted. Press "Remove" to finish it.'
       : 'Its installation was interrupted. Remove it, then add it again.';
-  part('open').hidden = !version;
   for (const one of ['check', 'update']) part(one).hidden = !version || !known;
+  part('refused-name').textContent = `@${username}`;
+  part('reconnect').hidden = !known;
+  part('new-token').value = '';
+  showState(null);
   show('bot');
+  if (!version) return;
+  // The shelf has already asked, or is still asking.
+  const asked = states.get(place) ?? askState(place);
+  asked.then((state) => {
+    // Meanwhile, the person may have opened another bot, or an update may have asked again. Then this answer is too old.
+    if (chosen.place === place && states.get(place) === asked) showState(state);
+  });
+}
+
+/** Show on the page of one bot what its state means for the person. `state` is null while we don't know it yet. */
+function showState(state) {
+  part('refused').hidden = state !== 'refused';
+  part('outdated').hidden = state !== 'old' || part('update').hidden;
+  // Without a good token, nobody would answer there.
+  part('open').hidden = !chosen.version || state === 'refused';
 }
 
 function goBack() {
@@ -490,14 +525,15 @@ let again = null; // what "Try again" does
  * @param {string} id which bot, for example "qr-code"
  * @param {string} botToken
  * @param {boolean} [fromLetter] the bot was created here. Its button in the chat stays until everything has worked
+ * @param {string} [place] only for a bot that is already there and gets a new token
  */
-async function installWith(id, botToken, fromLetter = false) {
-  const place = placeFor(id, botToken);
+async function installWith(id, botToken, fromLetter = false, place = placeFor(id, botToken)) {
+  const before = bots.find((one) => one.place === place && one.version);
   const names = Object.keys(STEPS);
   part('making-robot').replaceChildren(robot(place));
   part('retry').hidden = true;
   part('making').classList.remove('stopped');
-  const title = 'Your bot is moving in';
+  const title = before ? 'Your bot is being connected again' : 'Your bot is moving in';
   showProgress(title, names[0]);
   show('making');
   try {
@@ -506,17 +542,23 @@ async function installWith(id, botToken, fromLetter = false) {
       (step) => showProgress(title, names[names.indexOf(step) + 1])));
     if (link) links.set(place, link);
     if (fromLetter) letters.done('bot');
-    bots = [...bots.filter((one) => one.place !== place), { place, id, version: bot.description.version, username }];
+    const now = { place, id, version: bot.description.version, username };
+    bots = before ? bots.map((one) => (one === before ? now : one)) : [...bots.filter((one) => one.place !== place), now];
+    states.delete(place); // what we knew about it is no longer true
     openBot(place);
-    say('Your bot is ready. Open it and press "Start". You become its owner.', 'good');
+    // Without a link, the bot already has its owner.
+    say(link ? 'Your bot is ready. Open it and press "Start". You become its owner.' : 'Your bot is connected again. Your data is still there.', 'good');
   } catch (error) {
     // This token doesn't work, or its bot is busy elsewhere. Trying again wouldn't help, another bot does.
-    if (['bot-token', 'bot-in-use'].includes(error.code)) pick(id);
+    if (['bot-token', 'bot-in-use'].includes(error.code)) {
+      if (before) openBot(place);
+      else pick(id);
+    }
     else if (visible === 'making') {
       part('retry').hidden = false; // it goes on where it stopped
       part('making').classList.add('stopped');
     }
-    again = () => installWith(id, botToken, fromLetter);
+    again = () => installWith(id, botToken, fromLetter, place);
     throw error;
   }
 }
@@ -588,7 +630,9 @@ onPress('open', async () => {
 onPress('check', async () => {
   const bot = await withCode(chosen.id);
   const { same, version, otherShared, differences } = await inAccount((installer) => installer.check(bot, { place: chosen.place }));
-  if (same) say(`Version ${version} is exactly the published code.`, 'good');
+  // The right code doesn't help if Telegram no longer lets the bot in, so we don't leave it at good news then.
+  if (same && await states.get(chosen.place) === 'refused') say(`Version ${version} is exactly the published code. But the bot needs its new token, see below.`, 'bad');
+  else if (same) say(`Version ${version} is exactly the published code.`, 'good');
   // We have only the newest edition here. An older bot differs from it, which is no reason to worry and easy to solve. But
   // the bot's own code, in tgcloud/, must be the same whenever the version is.
   else if (version !== bot.description.version || (otherShared && !differences.some(({ file }) => file.startsWith('tgcloud/')))) {
@@ -601,8 +645,26 @@ onPress('update', async () => {
   const bot = await withCode(chosen.id);
   const { from, to } = await guarded(() => inAccount((installer) => installer.update(bot, { place: chosen.place })));
   chosen.version = to;
+  // The update itself doesn't need the token, so it works without a good one. Ask the new version, and say so.
+  const state = await askState(chosen.place);
   openBot(chosen.place);
-  say(from === to ? `Version ${to} is the newest one. It is installed again.` : `Updated from ${from} to ${to}.`, 'good');
+  if (state === 'refused') say(`Version ${to} is installed. But the bot needs its new token, see below.`, 'bad');
+  else say(from === to ? `Version ${to} is the newest one. It is installed again.` : `Updated from ${from} to ${to}.`, 'good');
+});
+
+part('to-botfather').addEventListener('click', () => telegram.openTelegramLink('https://t.me/BotFather'));
+
+/** The token was revoked, and the person brings the new one. Installing once more in the same place puts it in and keeps all data. */
+onPress('use-new-token', async () => {
+  const { id, place, username } = chosen;
+  const token = part('new-token').value.trim();
+  if (!token) throw new Error('Paste the new token first.');
+  // The token begins with the number of its bot, and so does the end of the place. Only a bot that a developer installed with the
+  // command has a place without a number. There, the installer notices another bot by itself.
+  if (/-\d+$/.test(place) && /^\d+:/.test(token) && placeFor(id, token) !== place) {
+    throw new Error(`This token belongs to another bot. In BotFather, choose @${username}.`);
+  }
+  await installWith(id, token, false, place);
 });
 
 onPress('remove', async () => {

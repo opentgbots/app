@@ -20,8 +20,8 @@ const ALLOWED = [
   /^\/accounts\/[0-9a-f]{32}\/d1\/database(\/[0-9a-f-]+(\/query)?)?$/, // databases
 ];
 
-/** The public address of a bot that our installer made, and nothing after it. */
-const BOT_ADDRESS = /^https:\/\/otb-[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev\/?$/;
+/** The public address of a bot that our installer made. After it, only "/token" may follow: there, the bot says whether its token works. */
+const BOT_ADDRESS = /^https:\/\/otb-[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev(\/(token)?)?$/;
 
 /** What a call to a bot may carry: the two secrets with which the installer proves itself to its own programs. */
 const BOT_HEADERS = ['X-Telegram-Bot-Api-Secret-Token', 'X-Cleanup-Code'];
@@ -65,7 +65,7 @@ export async function toCloudflare(request, path, search, send) {
   }));
 }
 
-/** Pass a call on to the public address of an installed bot. The installer asks there whether the bot is awake. */
+/** Pass a call on to the public address of an installed bot. The installer asks there how the bot is. */
 export async function toBot(request, address, send) {
   if (!BOT_ADDRESS.test(address)) return refuse('Open-Source Bots doesn\'t pass this call on.');
   return answer(await send(address, {

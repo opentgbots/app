@@ -308,7 +308,7 @@ tried as well, and couldn't get in.
 
 `npm run test:botshelf` now also installs, updates and removes a bot through the real server.
 
-Still to try on a phone: what BotShelf can still do after the owner has revoked the new bot's token.
+What BotShelf can still do after the owner has revoked the new bot's token: see "Tried on the iPhone, and a revoked token" below.
 
 ### Letting friends in without a web domain (28 December 2026)
 
@@ -356,7 +356,7 @@ laptop showed an error message: "Too many tries. Please try again later."
   bot's name and a button that opens `https://t.me/BotFather?start=deletebot`, a link that Telegram documents.
 
 Tried in a normal browser with a stand-in for Telegram: a refused window, a window that never reports back, and a removal.
-**To be confirmed on a phone:** the new pages, and that the link really starts the deletion in BotFather.
+**Confirmed by the owner on 29 December 2026:** the link starts the deletion in BotFather. The person only picks the bot and confirms.
 
 ### Two errors that friends saw (28 December 2026)
 
@@ -576,3 +576,32 @@ the button "Create my bot". Tags and examples are in our own catalog, `botshelf/
   and its documentation shows no picture of this form.
 - **People see the available bots only after they have connected Cloudflare.** The plan had it the other way round: first pick a bot, then
   connect. This is still open.
+
+### Tried on the iPhone, and a revoked token (29 December 2026)
+
+The owner tried the new page and the open points of session 6 on the iPhone, and reported that everything they tried worked, with one
+exception: a bot whose token they had revoked in BotFather still looked healthy.
+
+| What | Result |
+| --- | --- |
+| Update and Check code after the token was revoked | **Both still work, and notice nothing.** Neither needs the token, and only Telegram knows that it is no longer valid |
+| The bot itself after that | It answers nobody any more. The shelf still said "Running", because it only asked whether the program runs |
+| The link that opens BotFather at "delete a bot" | **Works.** The deletion has already begun. The person only picks the bot and confirms |
+
+- **Now the bot itself finds out**, because nobody else keeps its token. At its address `/token`, it asks Telegram with `getMe` and answers
+  "accepted", "refused" or "unknown", never with the token. The shelf then says "Needs a new token".
+- **A bot can be repaired without losing anything.** The person pastes the new token on the bot's page, and the installer installs once more
+  in the same place. The owner, the data and the settings stay.
+- **Telegram gives the same answer for a revoked token and for a deleted bot**, so the page names both ways on: paste the new token, or press
+  "Remove".
+- **Bots from before today can't answer this question.** The shelf says "Please update" for them. One press of "Update" is enough, also when
+  the token has already been revoked.
+- **The live check covers both cases**, on the real Cloudflare and with the real Telegram: a good token is "running", an invented one
+  "refused".
+- **"I don't want that to be possible" is now called "Set up manually (only you control the bot)".** We didn't write that only the manual way
+  doesn't store the token, because we store it in neither. The difference is that Telegram lets us fetch the token of a bot that was created with
+  one tap.
+
+Still open from experiment 10: does Telegram tell us when a person revokes the token of a bot that was created with one tap, and can we then
+fetch the new one? If so, such a bot could be repaired with one tap. The test version writes a message into the chat when Telegram tells it
+about a change.

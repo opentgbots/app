@@ -234,6 +234,23 @@ test('requests that aren\'t from Telegram are refused', async () => {
 test('a visitor sees which version is running', async () => {
   const program = createStart({}, 'test 1.0.0', send);
   assert.equal(await (await program.fetch(new Request('https://bot.example'), env)).text(), 'OpenTgBots: test 1.0.0');
+  assert.deepEqual(sent, [], 'an ordinary visit doesn\'t bother Telegram');
+});
+
+test('a bot says whether Telegram still accepts its token, and never which one it is', async () => {
+  const program = createStart({}, 'test 1.0.0', send);
+  const ask = async () => (await program.fetch(new Request('https://bot.example/token'), env)).text();
+  assert.equal(await ask(), 'OpenTgBots: test 1.0.0, token accepted');
+  assert.deepEqual(sent.map(({ method }) => method), ['getMe']);
+  const refuse = (code) => () => Response.json({ ok: false, error_code: code, description: 'Unauthorized' });
+  for (const [answer, word] of [
+    [refuse(401), 'refused'], [refuse(404), 'refused'],
+    // Trouble at Telegram says nothing about the token.
+    [refuse(429), 'unknown'], [refuse(500), 'unknown'], [() => { throw new Error(`no way to ${TOKEN}`); }, 'unknown'],
+  ]) {
+    telegramAnswers = answer;
+    assert.equal(await ask(), `OpenTgBots: test 1.0.0, token ${word}`);
+  }
 });
 
 test('if the bot fails, the owner is told and Telegram doesn\'t send the message again', async () => {

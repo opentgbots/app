@@ -49,7 +49,7 @@ export const RECORD = [
   {
     title: 'What we could do, and don\'t',
     lines: ['Telegram lets us, the makers of Open-Source Bots, fetch the token of every bot that was created here with one tap, at any time. '
-      + 'Whoever has the token controls the bot. If you don\'t want that, create the bot in BotFather.'],
+      + 'Whoever has the token controls the bot. If you don\'t want that, choose "Set up manually" when you add a bot.'],
   },
   {
     title: 'If we run bots for you one day',

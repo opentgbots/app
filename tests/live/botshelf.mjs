@@ -107,9 +107,10 @@ await Promise.all([
     try {
       const { link } = await installer.install(bot, { botToken, place });
       check('through the server: install', Boolean(link));
-      const [found, awake, { same }] = await Promise.all([mine(), installer.isAwake(place), installer.check(bot, { place })]);
+      const [found, state, { same }] = await Promise.all([mine(), installer.stateOf(place), installer.check(bot, { place })]);
       check('through the server: it is on the shelf', found?.version === '1.0.0');
-      check('through the server: it runs', awake);
+      // The real Telegram doesn't know our invented token, exactly as after an owner has revoked theirs.
+      check('through the server: it runs, and says that Telegram refuses its token', state === 'refused', state);
       check('through the server: it has the published code', same);
       check('through the server: update', (await installer.update(bot, { place })).to === '1.0.0');
     } finally {
@@ -118,6 +119,40 @@ await Promise.all([
       // The invented token is unknown to the real Telegram. This answer proves that the cleanup program asked there.
       check(`through the server: remove, in ${Math.round((Date.now() - began) / 1000)} seconds`, removed.reason === 'Unauthorized' && !await mine(), JSON.stringify(removed));
     }
+  },
+
+  /**
+   * Does a bot whose token works say so? The group above can only show a refused token, because its bot is invented.
+   *
+   * This one gets the real token of the test bot, but we play Telegram for the installer, so the test bot stays connected to BotShelf.
+   * For the same reason we must never call `installer.remove` here: the cleanup program would really disconnect it. We delete the
+   * program and the database directly.
+   */
+  async function goodToken() {
+    const place = 'live-token-test';
+    let webhook = '';
+    const send = (address, options) => {
+      if (!address.startsWith('https://api.telegram.org/')) return fetch(address, options);
+      const method = address.split('/').at(-1);
+      if (method === 'setWebhook') webhook = JSON.parse(options.body).url;
+      return Response.json({ ok: true, result: { getMe: { id: 1, username: 'invented_bot' }, getWebhookInfo: { url: webhook }, setWebhook: true }[method] });
+    };
+    const installer = createInstaller({ cloudflareToken: get(CLOUDFLARE), shared: readShared(), send });
+    const cloudflare = createCloudflare(get(CLOUDFLARE), send);
+    const bot = {
+      description: { contract: 1, id: 'live-token-test', name: 'Live test', description: 'Only for a test.', version: '1.0.0', access: ['owner'],
+        setup: [], websites: [], stores: [], schedules: {}, reads_all_messages: false },
+      files: { 'tgcloud/handlers/message.js': 'export default () => {};' },
+    };
+    try {
+      await installer.install(bot, { botToken: get(TELEGRAM), place });
+      const state = await installer.stateOf(place);
+      check('a bot whose token works is "running"', state === 'running', state);
+    } finally {
+      await cloudflare.removeProgram(`otb-${place}`);
+      await cloudflare.removeDatabase(`otb-${place}`);
+    }
+    check('the test bot is still connected to BotShelf', (await telegram('getWebhookInfo')).url === hook.url);
   },
 
   async function privacy() {
