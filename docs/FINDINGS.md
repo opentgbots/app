@@ -552,3 +552,27 @@ many pictures it has, for example "7 of 20", and 20 became a real maximum. Befor
 - **24 photos in three albums, all at once:** the first 20 end up in the PDF, and the answer says that no more fit.
 - **A new address on Cloudflare can answer "not found" for longer than our test waited.** Messages then don't reach the bot. The real
   Telegram sends them again, and our test now does so too. The installer already waits for the address before it connects Telegram.
+
+## The page with the available bots (29 December 2026)
+
+Below the person's own bots, the Bot Shelf now shows all bots that one can get, with a filter by tag. Tapping one opens its explanation:
+an example chat, what it stores, which websites it contacts, who can use it, its questions, its version and its source code. Only there is
+the button "Create my bot". Tags and examples are in our own catalog, `botshelf/page/catalog.js`, and not in the bots.
+
+| What | Result |
+| --- | --- |
+| Do the example chats show what the bots really answer? | **Yes**, for all four bots. A test plays every example with the real bot and our real shared code, and compares each word, each button, the name of the PDF and each field of the QR code |
+| Does that test notice a difference? | **Yes.** In its first run, it found one line of the QR code that we had copied wrongly |
+| Everything that worked before, tried in a browser with a stand-in for Telegram and Cloudflare | One tap, a pasted token, Open, Check code, Update, Remove, "no bot was created", Cancel, and asking again which bot was wanted: all of it still works |
+| Width of an iPhone (390 points) and of a very small one (320) | Nothing sticks out, in light and in dark |
+
+- **"Stores nothing" wouldn't be true for any bot.** Our shared code keeps the owner's Telegram number and, for about two days, the numbers of
+  the latest messages. So the label says "Stores nothing you send", and the explanation of every bot names the rest.
+- **The button stays at the end of the explanation.** We tried a button that is always visible at the lower edge. But then people could press
+  it without seeing the note beside it, which says that we could also control a bot that is created this way.
+- **No tag fits Hello World**, so it has none and appears only under "All". So far, only the tags Files and Tools are shown.
+- **GitHub now fetches the four bots before it runs the tests.** Until now, it skipped the tests that need them.
+- **The date in the example of Message Info is our guess of how it looks.** Telegram writes it in the language and time zone of the reader,
+  and its documentation shows no picture of this form.
+- **People see the available bots only after they have connected Cloudflare.** The plan had it the other way round: first pick a bot, then
+  connect. This is still open.

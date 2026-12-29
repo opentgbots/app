@@ -8,7 +8,7 @@
 const SVG = 'http://www.w3.org/2000/svg';
 
 /** Make one shape, for example draw('circle', { cx: 5, cy: 5, r: 2 }). */
-function draw(shape, attributes) {
+export function draw(shape, attributes) {
   const element = document.createElementNS(SVG, shape);
   for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, value);
   return element;

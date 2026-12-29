@@ -89,21 +89,24 @@
       <h1>Bot Shelf</h1>
       <p id="count" class="hint"></p>
       <div id="shelf" class="shelf"></div>
+      <h2 id="available-title">Available bots</h2>
+      <p class="hint">Tap one to see what it does.</p>
+      <div id="available"></div>
+      <p class="hint">You can have the same bot more than once. A free Cloudflare account has room for up to 10 bots.</p>
       <button class="link to-stored">What we store</button>
       <button id="forget" class="link">Forget my Cloudflare access</button>
     </section>
 
-    <!-- All bots that one can get. Tapping one opens the next part. -->
+    <!-- Only for a person who created a bot in Telegram, closed this page and came back with "Continue" in the chat. Telegram doesn't
+         tell us which of our bots they wanted, so we ask again. Tapping one installs it. -->
     <section id="pick" hidden>
-      <h1 id="pick-title">Add a bot</h1>
-      <p id="pick-hint" class="hint"></p>
-      <div id="available"></div>
-      <p class="hint">You can have the same bot more than once. A free Cloudflare account has room for up to 10 bots.
-        <a id="source" href="https://github.com/opentgbots">Source code</a></p>
+      <h1>Your new bot is ready to move in</h1>
+      <p class="hint">What should it become? Tap the bot that you wanted.</p>
+      <div id="choices"></div>
     </section>
 
+    <!-- Everything about one of the available bots, and the only place where one can create it. -->
     <section id="add" hidden>
-      <h1>Add this bot</h1>
       <!-- Visible after no bot was created. Telegram doesn't tell us why, and sometimes it doesn't tell the person either. -->
       <div id="trouble" class="card" hidden>
         <h2>Did Telegram's "Create" button do nothing?</h2>
@@ -114,9 +117,15 @@
         </ul>
         <button id="make-room" class="quiet">Delete a bot in Telegram</button>
       </div>
+      <div class="head"><span id="add-robot"></span><div><h1 id="add-name"></h1><div id="add-labels"></div></div></div>
+      <p id="add-about"></p>
+      <h2>An example</h2>
+      <div id="add-chat" class="chat"></div>
+      <h2>Before you decide</h2>
+      <dl id="add-facts" class="card"></dl>
+      <!-- The button is at the end, right beside the note about who else could control the bot. Nobody should press it without having
+           that note in front of them. -->
       <div class="card">
-        <div class="head"><span id="add-robot"></span><div><h2 id="add-name"></h2><p id="add-about"></p></div></div>
-        <p id="add-stores" class="hint"></p>
         <button id="create">Create my bot</button>
         <!-- Visible while Telegram's own window for creating a bot is open. -->
         <div id="creating" hidden>

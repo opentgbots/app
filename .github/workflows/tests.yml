@@ -24,4 +24,15 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node }}
+      # The page shows an example chat of every bot, and a test compares it with what the bot really answers. For that, the bots must be
+      # next to this repo. If one can't be fetched, for example because it isn't public yet, its test is skipped and says so.
+      - name: Fetch the bots of our catalog
+        run: |
+          node --input-type=module -e "
+            import { CATALOG } from './botshelf/page/catalog.js';
+            console.log(CATALOG.map(({ id }) => id).join('\n'));
+          " > /tmp/bots
+          while read -r bot; do
+            git clone --quiet --depth 1 "https://github.com/opentgbots/$bot.git" "../$bot" || echo "::warning::$bot could not be fetched"
+          done < /tmp/bots
       - run: npm test

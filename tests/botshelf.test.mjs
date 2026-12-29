@@ -8,6 +8,7 @@ import { basename, join } from 'node:path';
 import { test } from 'node:test';
 import { BOTS, packBotShelf } from '../botshelf/package.mjs';
 import { createAccess } from '../botshelf/page/access.js';
+import { CATALOG } from '../botshelf/page/catalog.js';
 import { createLetters } from '../botshelf/page/letters.js';
 import { POLICY } from '../botshelf/page/privacy.js';
 import { createSend } from '../botshelf/page/send.js';
@@ -436,7 +437,7 @@ test('the page gets a list of all bots, and the code of each one separately', (t
   assert.ok(!files['/files/bots.json'].text.includes('export'), 'the list has no code in it');
 });
 
-// GitHub's computers have only this repo when they run the tests. There, this test is skipped and says so.
+// The bots live in repos of their own. GitHub fetches them before the tests. Where one is missing, this test is skipped and says so.
 const missing = BOTS.filter((folder) => !existsSync(folder)).map((folder) => basename(folder));
 test('the page offers our real bots, and each of them can be installed', { skip: missing.length > 0 && `not on this computer: ${missing.join(', ')}` }, () => {
   const { files } = packBotShelf();
@@ -444,6 +445,7 @@ test('the page offers our real bots, and each of them can be installed', { skip:
   assert.deepEqual(list.map(({ id, name }) => [id, name]), [
     ['qr-code', 'QR Code'], ['message-info', 'Message Info'], ['pictures-to-pdf', 'Pictures to PDF'], ['hello-world', 'Hello World'],
   ]);
+  assert.deepEqual(list.map(({ id }) => id), CATALOG.map(({ id }) => id), 'the page finds the tags and the example of each one');
   for (const description of list) {
     assert.deepEqual(checkDescription(description), []);
     assert.ok(JSON.parse(files[`/files/bots/${description.id}.json`].text).files['tgcloud/handlers/message.js']);

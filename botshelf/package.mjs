@@ -3,6 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { readBot, readFolder, readShared } from '../command/files.mjs';
+import { CATALOG } from './page/catalog.js';
 
 /** The name of the module that Cloudflare runs first. */
 export const START = 'start.js';
@@ -10,10 +11,10 @@ export const START = 'start.js';
 const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 
 /**
- * The bots that people can pick, in the order in which the page shows them. Each is a folder beside this repo. In this test
- * version, they are packed in. Later, the page will read bots from GitHub.
+ * The folders of the bots in our catalog, in the same order. Each is beside this repo and is called like its bot. In this test
+ * version, the bots are packed in. Later, the page will read them from GitHub.
  */
-export const BOTS = ['qr-code', 'message-info', 'pictures-to-pdf', 'hello-world'].map((name) => here(`../../${name}`));
+export const BOTS = CATALOG.map(({ id }) => here(`../../${id}`));
 
 /** @param {string[]} [folders] the folders of the bots; only tests change it */
 export function packBotShelf(folders = BOTS) {

@@ -49,7 +49,8 @@ You need Node.js 22.15 or newer, and nothing else.
     npm run test:installer     # the installer, in a Cloudflare test account
     npm run test:bots          # the bots themselves, there too. Their repos must be next to this one
 
-GitHub runs the first of them after every change.
+The first command also compares the example chats of the page with the real bots, if their repos are next to this one. GitHub runs it after
+every change.
 
 ## Taking part
 

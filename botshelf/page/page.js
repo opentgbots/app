@@ -1,13 +1,16 @@
 /**
  * The page that opens inside Telegram: the "Bot Shelf" with the person's bots, and everything one can do with them.
  *
- * All the work happens here, on the person's phone: the page runs the same installer as the command for computers. This is
- * a test version with a plain list of bots to pick from.
+ * Below the person's own bots are all bots that one can get. Tapping one opens its explanation, and only there one can create it.
+ *
+ * All the work happens here, on the person's phone: the page runs the same installer as the command for computers.
  */
 
 import { createCloudflare, tokenLink } from '/installer/cloudflare.js';
 import { createInstaller, isOlder, placeFor } from '/installer/installer.js';
 import { createAccess } from './access.js';
+import { CATALOG, TAGS } from './catalog.js';
+import { exampleChat } from './chat.js';
 import { createLetters } from './letters.js';
 import { robot } from './robot.js';
 import { createSend } from './send.js';
@@ -43,7 +46,7 @@ const STEPS = {
   connected: 'Connect it to Telegram',
 };
 
-let catalogue; // the descriptions of all bots that one can get, as in their bot.json
+let catalogue; // all bots that one can get: what their bot.json says, with our tags and examples from catalog.js
 let picked = null; // the description of the bot that the person is about to add
 let homeless = null; // the token of a new Telegram bot for which the person has to pick again what it should become, see `start`
 let shared; // the code that every bot gets from us
@@ -60,6 +63,10 @@ const links = new Map(); // place -> the one-time link that makes the person the
 const load = (path) => fetch(path).then((file) => file.json()).catch(() => {
   throw new Error('Open-Source Bots could not be reached. Check your internet connection and try again.');
 });
+
+/** Load the descriptions of all bots that one can get, and add what our own catalog says about them. */
+const loadCatalogue = async () => (await load('/files/bots.json'))
+  .map((description) => ({ ...CATALOG.find(({ id }) => id === description.id), ...description }));
 
 /** The published description of a bot, or undefined if we don't offer a bot with this id. */
 const published = (id) => catalogue.find((one) => one.id === id);
@@ -287,16 +294,22 @@ function placeOnShelf(one) {
   return wrap;
 }
 
-/** Show the shelf with the bots that we know of. */
+/** Show the shelf with the bots that we know of, and the available ones below. */
 function showShelf() {
+  homeless = null; // whoever is here has not answered what the new bot should become. The button in the chat asks again
   const plus = document.createElement('button');
   plus.append(make('span', '+', 'plus'), make('strong', 'Add a bot'), make('small', bots.length ? 'There is room for more' : 'Your Bot Shelf is empty'));
-  plus.addEventListener('click', () => { say(''); homeless = null; showAvailable(); });
+  // The bots that one can add are further down on the same page.
+  plus.addEventListener('click', () => {
+    const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches; // some people get dizzy from movement
+    part('available-title').scrollIntoView({ behavior: calm ? 'auto' : 'smooth' });
+  });
   const last = document.createElement('div');
   last.append(plus);
   part('shelf').replaceChildren(...bots.map(placeOnShelf), last);
   part('count').textContent = { 0: 'Nothing here yet. Add your first bot.', 1: 'You have one bot. Tap it to see more.' }[bots.length]
     ?? `You have ${bots.length} bots. Tap one to see more.`;
+  listBots(part('available'));
   show('home');
 }
 
@@ -327,32 +340,113 @@ function openBot(place) {
 function goBack() {
   say('');
   // "What we store" can also be opened before there is any access.
-  if (visible === 'add') showAvailable();
-  else if (accessToken) showShelf();
+  const from = visible;
+  if (accessToken) showShelf();
   else show('access');
+  // From an explanation, go back to where the person was in the list. So they can look at one bot after the other.
+  if (from === 'add') window.scrollTo(0, listAt);
 }
 part('back').addEventListener('click', goBack);
 if (nativeBack) telegram.BackButton.onClick(goBack);
 
 // --- Adding a bot --------------------------------------------------------------------------------------------------------
 
+/** Does the person have this bot already? They may add it once more all the same. */
+const isMine = (id) => bots.some((one) => one.version && one.id === id);
+
+/** A small label. `look` is '' for a tag, 'fact' for something that is good to know, and 'mine' for a bot that the person has. */
+const label = (text, look = '') => make('span', text, `tag ${look}`);
+
+/**
+ * The tags and labels of a bot, in one row.
+ *
+ * We don't write "Stores nothing", because that wouldn't be quite true, see ALWAYS_STORED.
+ */
+function labelsOf({ id, tags, stores }) {
+  const row = make('span', '', 'tags');
+  row.append(...tags.map((tag) => label(tag)));
+  if (!stores.length) row.append(label('Stores nothing you send', 'fact'));
+  if (isMine(id)) row.append(label('You have this one', 'mine'));
+  return row;
+}
+
 /** One bot in the list of all bots. */
-function availableBot({ id, name, description }) {
-  const button = document.createElement('button');
-  button.className = 'card';
+function availableBot(bot) {
+  const button = make('button', '', 'card');
   const words = document.createElement('span');
-  words.append(make('strong', name), make('small', description));
-  button.append(robot(id), words);
-  button.addEventListener('click', () => pick(id));
+  words.append(make('strong', bot.name), make('small', bot.description), labelsOf(bot));
+  button.append(robot(bot.id), words);
+  button.addEventListener('click', () => pick(bot.id));
   return button;
 }
 
-/** Show all bots that one can get. */
-function showAvailable() {
-  part('pick-title').textContent = homeless ? 'Your new bot is ready to move in' : 'Add a bot';
-  part('pick-hint').textContent = homeless ? 'What should it become? Tap the bot that you wanted.' : 'Tap one to see more.';
-  part('available').replaceChildren(...catalogue.map(availableBot));
+let filter = null; // the tag that the person has chosen, or null for all bots. It stays while the page is open
+let listAt = 0; // how far down the person was in the list when they opened an explanation
+
+/** Fill a part of the page with all bots that one can get, and with a button for each tag above them. */
+function listBots(where) {
+  const cards = catalogue.map(availableBot);
+  // A tag without any bot would only disappoint people.
+  const tags = TAGS.filter((tag) => catalogue.some((bot) => bot.tags.includes(tag)));
+  const buttons = [null, ...tags].map((tag) => {
+    const button = make('button', tag ?? 'All', 'choice');
+    button.addEventListener('click', () => choose(tag));
+    return button;
+  });
+  /** Show only the bots with this tag. */
+  function choose(tag) {
+    filter = tag;
+    cards.forEach((card, i) => { card.hidden = tag !== null && !catalogue[i].tags.includes(tag); });
+    // "aria-pressed" tells programs that read the page aloud which one is chosen. The colour in page.css follows it.
+    buttons.forEach((button, i) => button.setAttribute('aria-pressed', String([null, ...tags][i] === tag)));
+  }
+  choose(filter);
+  const row = make('div', '', 'choices');
+  row.setAttribute('role', 'group');
+  row.setAttribute('aria-label', 'Show only');
+  row.append(...buttons);
+  where.replaceChildren(row, ...cards);
+}
+
+/** Ask once more what a new Telegram bot should become, see `start`. */
+function askAgain(token) {
+  homeless = token;
+  listBots(part('choices'));
   show('pick');
+}
+
+/**
+ * What our shared code keeps for every bot, whatever the bot itself stores: see shared/access/d1-store.js and
+ * shared/adapter/once.js. A bot.json doesn't mention it, so we do.
+ */
+const ALWAYS_STORED = 'Like every bot here, it also keeps your Telegram number and the numbers of your latest messages. All of it stays in your '
+  + 'own Cloudflare account.';
+
+/** What to say about each kind of access that a bot.json can name. So far there is only one. */
+const WHO = { owner: 'Only you. It refuses everybody else.' };
+
+/** The facts about a bot, as pairs of a title and lines. All of them come from its bot.json. */
+const factsOf = ({ stores, websites, access: who, setup, version }) => [
+  ['What it stores', [stores.length ? stores.join(' ') : 'Nothing that you send it.', ALWAYS_STORED]],
+  ['Websites it contacts', [websites.length ? websites.join(', ') : 'None. It talks only to Telegram.']],
+  ['Who can use it', who.map((kind) => WHO[kind] ?? kind)],
+  ['Questions at the start', setup.length ? setup.map((question) => question.label) : ['None.']],
+  ['Version', [version]],
+];
+
+/** Fill the explanation of a bot. */
+function explain(bot) {
+  part('add-robot').replaceChildren(robot(bot.id));
+  part('add-name').textContent = bot.name;
+  part('add-labels').replaceChildren(labelsOf(bot));
+  part('add-about').textContent = bot.description;
+  part('add-chat').replaceChildren(...exampleChat(bot.chat));
+  part('add-facts').replaceChildren(...factsOf(bot).flatMap(([title, lines]) => [make('dt', title), ...lines.map((line) => make('dd', line))]));
+  // Each bot has a repo of its own, which is called like the bot.
+  const source = make('a', 'See its source code');
+  source.href = `https://github.com/opentgbots/${bot.id}`;
+  source.addEventListener('click', (event) => { event.preventDefault(); telegram.openLink(source.href); });
+  part('add-facts').lastElementChild.append(' · ', source); // behind the version, which is the last fact
 }
 
 /** The person has tapped a bot in the list. */
@@ -366,10 +460,8 @@ function pick(id) {
     busy(() => installWith(id, token, true)).catch((error) => say(error.message, 'bad'));
     return;
   }
-  part('add-robot').replaceChildren(robot(id));
-  part('add-name').textContent = picked.name;
-  part('add-about').textContent = picked.description;
-  part('add-stores').textContent = picked.stores.length ? `It stores: ${picked.stores.join(' ')}` : 'It stores nothing that you send it.';
+  if (visible === 'home') listAt = window.scrollY;
+  explain(picked);
   part('trouble').hidden = true;
   show('add');
 }
@@ -557,10 +649,8 @@ for (const button of document.querySelectorAll('.to-stored')) button.addEventLis
 /** The policy is a page of its own, for the browser, so that people can also read it before they open Telegram. */
 for (const button of document.querySelectorAll('.to-privacy')) button.addEventListener('click', () => telegram.openLink(`${window.location.origin}/privacy`));
 
-/** Links to Telegram open inside Telegram, all others in the browser. */
-for (const [id, open] of [['botfather', 'openTelegramLink'], ['source', 'openLink']]) {
-  part(id).addEventListener('click', (event) => { event.preventDefault(); telegram[open](part(id).href); });
-}
+/** A link to Telegram opens inside Telegram. */
+part('botfather').addEventListener('click', (event) => { event.preventDefault(); telegram.openTelegramLink(part('botfather').href); });
 
 // --- Start ------------------------------------------------------------------------------------------------------------------
 
@@ -584,7 +674,7 @@ window.history.replaceState(null, '', '/');
 
 async function start() {
   // Both take a moment, so they happen at the same time.
-  [[catalogue, shared]] = await Promise.all([Promise.all(['/files/bots.json', '/files/shared.json'].map(load)), enter()]);
+  [[catalogue, shared]] = await Promise.all([Promise.all([loadCatalogue(), load('/files/shared.json')]), enter()]);
   if (!accessToken) {
     await askForAccess();
     if (!await vault.isSafe()) say('This Telegram can\'t keep your access safely, so it forgets it when you close this page. Better use your phone.');
@@ -601,10 +691,7 @@ async function start() {
     const begun = bots.find(({ place }) => catalogue.some(({ id }) => place === placeFor(id, token)));
     if (begun?.version) return;
     if (begun) await installWith(catalogue.find(({ id }) => begun.place === placeFor(id, token)).id, token, true);
-    else {
-      homeless = token;
-      showAvailable();
-    }
+    else askAgain(token);
     return;
   }
   await openShelf();

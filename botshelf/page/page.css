@@ -81,6 +81,15 @@ body:not([aria-busy="false"]) #busy { opacity: 1; }
 .head { display: flex; gap: .9rem; align-items: center; }
 .head .robot { width: 4.5rem; }
 .head p { margin: 0; }
+/* The row of tags and labels of a bot. */
+.tags { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .45rem; }
+.tags:empty { display: none; }
+.tags .fact, .tags .mine { background: none; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 25%, transparent); font-weight: 400; }
+.tags .mine { --tone: color-mix(in srgb, var(--good) 75%, var(--text)); box-shadow: inset 0 0 0 1px var(--tone); color: var(--tone); }
+/* The buttons that show only the bots with one tag. */
+.choices { display: flex; flex-wrap: wrap; gap: .5rem; margin: .75rem 0; }
+button.choice { width: auto; margin: 0; padding: .5rem 1rem; border-radius: 2rem; font-size: .95rem; background: color-mix(in srgb, var(--text) 9%, transparent); color: var(--text); }
+button.choice[aria-pressed="true"] { background: var(--button); color: var(--button-text); }
 /* A bot in the list of all bots: a card that is one large button. */
 button.card { display: flex; gap: .9rem; align-items: center; color: var(--text); font-weight: 400; text-align: left; }
 button.card .robot { flex: none; width: 3.6rem; }
@@ -98,6 +107,31 @@ summary { padding: .5rem 0; color: var(--link); cursor: pointer; }
 /* Long web addresses in the privacy policy may break anywhere. Otherwise they make the page wider than a phone. */
 #record { overflow-wrap: anywhere; }
 #record h2 { margin-top: 1.5rem; }
+
+/* --- The explanation of a bot --- */
+#add-about { margin: .75rem 0 1.25rem; }
+#add h2 { margin-top: 1.25rem; }
+/* The example chat. The bot is on the left, the person on the right, as in Telegram. */
+.chat { display: flex; flex-direction: column; align-items: flex-start; gap: .35rem; margin: .5rem 0; padding: .8rem; border-radius: 1rem; background: color-mix(in srgb, var(--link) 14%, var(--back)); }
+.bubble { box-sizing: border-box; max-width: 86%; padding: .5rem .75rem; border-radius: 1rem 1rem 1rem .25rem; background: var(--back); font-size: .95rem; overflow-wrap: anywhere; }
+.bubble.mine { align-self: flex-end; border-radius: 1rem 1rem .25rem; background: color-mix(in srgb, var(--link) 30%, var(--back)); }
+.bubble > * { display: block; }
+.words { white-space: pre-line; }
+.from { color: var(--link); }
+.qr { width: 9.5rem; margin: .15rem 0 .4rem; border-radius: .4rem; }
+.bubble > .album { display: flex; gap: .25rem; }
+.album svg { width: 4rem; border-radius: .4rem; }
+.file::before { content: "📄 "; }
+/* Pictures of the buttons below a message, and what the person does with them. */
+.below { box-sizing: border-box; width: 86%; padding: .45rem; border-radius: .6rem; background: color-mix(in srgb, var(--link) 22%, var(--back)); color: var(--text); font-size: .9rem; text-align: center; }
+.press { align-self: flex-end; margin: .25rem 0; color: var(--hint); }
+dl.card { margin-top: .5rem; }
+dt { font-weight: 600; }
+dd { margin: 0; color: var(--hint); font-size: .92rem; }
+dd + dt { margin-top: .8rem; }
+dd + dd { margin-top: .3rem; }
+/* Only for programs that read the page aloud. "display: none" would hide it from them too. */
+.bubble > .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
 /* --- The shelf: two bots stand next to each other on one board --- */
 .shelf { display: grid; grid-template-columns: 1fr 1fr; row-gap: 1.4rem; margin: 1.25rem 0 1.75rem; }
