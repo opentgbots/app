@@ -588,6 +588,9 @@ exception: a bot whose token they had revoked in BotFather still looked healthy.
 | The bot itself after that | It answers nobody any more. The shelf still said "Running", because it only asked whether the program runs |
 | The link that opens BotFather at "delete a bot" | **Works.** The deletion has already begun. The person only picks the bot and confirms |
 
+- **The first half of experiment 9 is done.** The owner ticked these points as tried on the iPhone: the page goes on by itself after "Authorize",
+  it still gets in when it is opened again after more than an hour, and "Forget my Cloudflare access" works. The second half, a new person
+  who signs up on the way, needs the web domain.
 - **Now the bot itself finds out**, because nobody else keeps its token. At its address `/token`, it asks Telegram with `getMe` and answers
   "accepted", "refused" or "unknown", never with the token. The shelf then says "Needs a new token".
 - **A bot can be repaired without losing anything.** The person pastes the new token on the bot's page, and the installer installs once more
