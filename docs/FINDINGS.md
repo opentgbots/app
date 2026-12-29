@@ -608,3 +608,6 @@ exception: a bot whose token they had revoked in BotFather still looked healthy.
 Still open from experiment 10: does Telegram tell us when a person revokes the token of a bot that was created with one tap, and can we then
 fetch the new one? If so, such a bot could be repaired with one tap. The test version writes a message into the chat when Telegram tells it
 about a change.
+
+The owner updated all installed bots and saw no such message after revoking a token. That doesn't settle the question: we don't know whether that
+bot had been created with one tap, and Telegram tells us only about those. We try again with a new bot, once Telegram allows creating one.
