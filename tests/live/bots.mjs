@@ -5,7 +5,8 @@
  *   qr       the QR code bot gets links of different lengths. Cloudflare reports how long it computes
  *   info     Message Info gets a message of its owner, forwarded ones of all kinds, and a person picked with the button
  *   pdf      Pictures to PDF gets photos, an album, files and presses of its buttons, from a second program that plays Telegram
- *   split    Split Expenses adds up hundreds of invented expenses of twelve people. Cloudflare reports how long it computes
+ *   split    Split Expenses is installed in its first version, gets hundreds of invented expenses of twelve people, and is then updated.
+ *            All of them must still be there. Cloudflare reports how long it computes
  *   groups   the test bot gets the settings for groups at the real Telegram, and afterwards the one for typing that it had before
  *   form     the real Telegram reads the form in which files are sent, and the answers of two bots. We also fetch a file from it
  *
@@ -125,7 +126,7 @@ const update = () => withBot('live-hello', async ({ installer, write, open }) =>
   const old = await now.check(bot, { place });
   check('"Check code" sees that the shared code is older', [old.same, old.otherShared], [false, true]);
   check('and that the bot\'s own code is the published one', old.differences.filter(({ file }) => !file.startsWith('otb/')), []);
-  check('update', await now.update(bot, { place }), { from: '1.0.0', to: '1.0.0' });
+  check('update', await now.update(bot, { place }), { from: bot.description.version, to: bot.description.version });
   check('after the update, the code is the published one', (await now.check(bot, { place })).same, true);
   check('the owner is still known', await write({ text: 'hello' }), 'owner');
   const { uuid } = await w.findDatabase('otb-live-hello');
@@ -218,22 +219,37 @@ const info = () => withBot('live-info', async ({ installer, write, open }) => {
   say(`      ${reports.map(({ cpuTime }) => cpuTime).join(', ')} ms of computing, in this order. Reports: ${reports.length} of ${kinds.length}`);
 });
 
+/** The first version of Split Expenses in its own repo, 0.1.0. Installed copies of it must keep their expenses. */
+const FIRST_SPLIT = 'e9a78cb';
+
+/** A bot as it was at an earlier commit of its repo, in the same form as `readBot` gives it. */
+function botAt(name, commit) {
+  const git = (...words) => execFileSync('git', words, { cwd: botFolder(name), encoding: 'utf8' });
+  const paths = git('ls-tree', '-r', '--name-only', commit, 'tgcloud/').split('\n').filter((path) => path.endsWith('.js'));
+  return {
+    description: JSON.parse(git('show', `${commit}:bot.json`)),
+    files: Object.fromEntries(paths.map((path) => [path, git('show', `${commit}:${path}`)])),
+  };
+}
+
 /** How many expenses Split Expenses has to add up. The first is a holiday, the last are years of a shared flat. */
 const EXPENSES = [300, 1000, 3000];
 
 /**
- * Split Expenses with many expenses. One copy of the bot is in three groups, one for each number. The expenses are written into the database
- * directly, exactly as the bot would have stored them. As with the QR code bot, the real Telegram refuses only the invented token, after
- * everything is computed.
+ * Split Expenses with many expenses. There is one copy of the bot for each number of expenses, so that all can run at the same time. The
+ * expenses are written into the database directly, exactly as the first version of the bot would have stored them. As with the QR code bot,
+ * the real Telegram refuses only the invented token, after everything is computed.
  */
-const split = () => withBot('live-split', async ({ installer, write, open }) => {
-  const { link } = await installer(readShared()).install(readBot(botFolder('split-expenses')), { botToken: '1:invented', place: 'live-split' });
-  check('Split Expenses gets its owner', await open(link), 'claimed');
-  const { uuid } = await w.findDatabase('otb-live-split');
-  const people = Array.from({ length: 12 }, (_, i) => i + 1); // for so many people, the bot still tries all combinations
-  // Everybody can have only one open menu. So in each group, somebody else is typing.
-  const places = EXPENSES.map((count, i) => ({ count, chat: { id: -100 - i, type: 'supergroup' }, from: { id: i + 1, is_bot: false, first_name: 'Ann' } }));
-  await Promise.all(places.map(async ({ count, chat: { id: group }, from }) => {
+const split = () => allOf(EXPENSES.map((count) => {
+  const place = `live-split-${count}`;
+  return withBot(place, async ({ installer, write, open }) => {
+    const [first, now] = [botAt('split-expenses', FIRST_SPLIT), readBot(botFolder('split-expenses'))];
+    const { link } = await installer(readShared()).install(first, { botToken: '1:invented', place });
+    check(`Split Expenses with ${count} expenses gets its owner`, await open(link), 'claimed');
+    const { uuid } = await w.findDatabase(`otb-${place}`);
+    const people = Array.from({ length: 12 }, (_, i) => i + 1); // for so many people, the bot still tries all combinations
+    const [group, from] = [-100, { id: 1, is_bot: false, first_name: 'Ann' }];
+    const chat = { id: group, type: 'supergroup' };
     const rows = [
       [`g/${group}/info`, { owner: { id: 1, name: 'Ann' }, currency: 'EUR', start: 1, chat_id: group }],
       ...people.map((id) => [`g/${group}/people/${id}`, { name: `Person ${id}`, since: id, left: false }]),
@@ -249,26 +265,40 @@ const split = () => withBot('live-split', async ({ installer, write, open }) => 
     for (let i = 0; i < rows.length; i += 200) {
       await w.sql(uuid, 'INSERT INTO otb_kv (key, value) SELECT value ->> 0, value ->> 1 FROM json_each(?)', [JSON.stringify(rows.slice(i, i + 200))]);
     }
-  }));
 
-  const { reports, stop } = await listen('otb-live-split');
-  /** Do one thing six times, and say how long Cloudflare computed for it. */
-  const scene = async (what, update, refused) => {
-    reports.length = 0;
-    const verdicts = [];
-    for (let i = 0; i < 6; i += 1) { verdicts.push(await write({ update })); await sleep(300); }
-    for (let i = 0; i < 6 && reports.length < 6; i += 1) await sleep(1000);
-    check(`Split Expenses, ${what}: the bot computed everything and wanted to call ${refused}`,
-      [verdicts.every((verdict) => verdict === 'member'), reports.length > 0,
-        reports.every(({ logs, exceptions, outcome }) => outcome === 'ok' && JSON.stringify([logs, exceptions]).includes(`Telegram refused ${refused}: 401`))], [true, true, true]);
-    say(`      ${what}: ${reports.map(({ cpuTime }) => cpuTime).join(', ')} ms of computing, in this order. Reports: ${reports.length} of 6`);
-  };
-  for (const { count, chat, from } of places) {
-    await scene(`${count} expenses, who owes whom`, { callback_query: { id: 'x', from, data: 'owes', chat_instance: `y${count}`, message: { message_id: 1, chat } } }, 'sendMessage');
+    // Update it, and compare everything that it remembers with what was there before.
+    const stored = async () => {
+      const { results } = await w.sql(uuid, 'SELECT key, value, expires_at FROM otb_kv ORDER BY key', []);
+      return [results.length, createHash('sha256').update(JSON.stringify(results)).digest('hex')];
+    };
+    const before = await stored();
+    check(`update Split Expenses with ${count} expenses`, await installer(readShared()).update(now, { place }), { from: first.description.version, to: now.description.version });
+    check(`after the update, all ${before[0]} stored values are the same`, await stored(), before);
+
+    const { reports, stop } = await listen(`otb-${place}`);
+    // Right after an update, Cloudflare loses more reports than usual. So we knock until the first one arrives, for half a minute at most. A
+    // press without a meaning costs the bot almost nothing.
+    for (let i = 0; i < 30 && reports.length === 0; i += 1) {
+      await write({ update: { callback_query: { id: 'x', from, data: 'nothing', chat_instance: 'y', message: { message_id: 1, chat } } } });
+      await sleep(1000);
+    }
+    await sleep(1500); // the last knocks may still be on their way
+    /** Do one thing six times, and say how long Cloudflare computed for it. */
+    const scene = async (what, update, refused) => {
+      reports.length = 0;
+      const verdicts = [];
+      for (let i = 0; i < 6; i += 1) { verdicts.push(await write({ update })); await sleep(300); }
+      for (let i = 0; i < 6 && reports.length < 6; i += 1) await sleep(1000);
+      check(`Split Expenses, ${what}: the bot computed everything and wanted to call ${refused}`,
+        [verdicts.every((verdict) => verdict === 'member'), reports.length > 0,
+          reports.every(({ logs, exceptions, outcome }) => outcome === 'ok' && JSON.stringify([logs, exceptions]).includes(`Telegram refused ${refused}: 401`))], [true, true, true]);
+      say(`      ${what}: ${reports.map(({ cpuTime }) => cpuTime).join(', ')} ms of computing, in this order. Reports: ${reports.length} of 6`);
+    };
+    await scene(`${count} expenses, who owes whom`, { callback_query: { id: 'x', from, data: 'owes', chat_instance: 'y', message: { message_id: 1, chat } } }, 'sendMessage');
     await scene(`${count} expenses, typing an amount`, { inline_query: { id: 'x', from, query: '33.50 Pizza', offset: '', chat_type: 'supergroup' } }, 'answerInlineQuery');
-  }
-  stop();
-});
+    stop();
+  });
+}));
 
 /** Does the real Telegram accept the settings that the installer makes for a bot in groups, and does it remember them? */
 async function groups() {

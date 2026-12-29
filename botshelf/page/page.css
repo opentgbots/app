@@ -89,6 +89,7 @@ body:not([aria-busy="false"]) #busy { opacity: 1; }
 .tags { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .45rem; }
 .tags:empty { display: none; }
 .tags .fact, .tags .mine { background: none; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 25%, transparent); font-weight: 400; }
+.tags .beta { background: #ffd54a; color: #3d2f00; } /* a warning colour, the same in light and dark */
 .tags .mine { --tone: color-mix(in srgb, var(--good) 75%, var(--text)); box-shadow: inset 0 0 0 1px var(--tone); color: var(--tone); }
 /* The buttons that show only the bots with one tag. */
 .choices { display: flex; flex-wrap: wrap; gap: .5rem; margin: .75rem 0; }
@@ -122,13 +123,16 @@ summary { padding: .5rem 0; color: var(--link); cursor: pointer; }
 .bubble > * { display: block; }
 .words { white-space: pre-line; }
 .from { color: var(--link); }
+.alone { margin-top: .3rem; color: var(--hint); }
 .qr { width: 9.5rem; margin: .15rem 0 .4rem; border-radius: .4rem; }
 .bubble > .album { display: flex; gap: .25rem; }
 .album svg { width: 4rem; border-radius: .4rem; }
 .file::before { content: "📄 "; }
 /* Pictures of the buttons below a message, and what the person does with them. */
-.below { box-sizing: border-box; width: 86%; padding: .45rem; border-radius: .6rem; background: color-mix(in srgb, var(--link) 22%, var(--back)); color: var(--text); font-size: .9rem; text-align: center; }
-.press { align-self: flex-end; margin: .25rem 0; color: var(--hint); }
+.row { display: flex; gap: .35rem; width: 86%; }
+.row.mine { align-self: flex-end; }
+.below { box-sizing: border-box; flex: 1 1 0; min-width: 0; padding: .45rem; border-radius: .6rem; background: color-mix(in srgb, var(--link) 22%, var(--back)); color: var(--text); font-size: .9rem; text-align: center; }
+.press { align-self: flex-end; margin: .25rem 0; color: var(--hint); text-align: right; }
 dl.card { margin-top: .5rem; }
 dt { font-weight: 600; }
 dd { margin: 0; color: var(--hint); font-size: .92rem; }

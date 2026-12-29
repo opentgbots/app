@@ -463,7 +463,7 @@ if (nativeBack) telegram.BackButton.onClick(goBack);
 /** Does the person have this bot already? They may add it once more all the same. */
 const isMine = (id) => bots.some((one) => one.version && one.id === id);
 
-/** A small label. `look` is '' for a tag, 'fact' for something that is good to know, and 'mine' for a bot that the person has. */
+/** A small label. `look` is '' for a tag, 'fact' for something that is good to know, 'beta' for a bot that is still being tested, and 'mine' for a bot that the person has. */
 const label = (text, look = '') => make('span', text, `tag ${look}`);
 
 /**
@@ -471,9 +471,10 @@ const label = (text, look = '') => make('span', text, `tag ${look}`);
  *
  * We don't write "Stores nothing", because that wouldn't be quite true, see ALWAYS_STORED.
  */
-function labelsOf({ id, tags, stores }) {
+function labelsOf({ id, tags, stores, beta }) {
   const row = make('span', '', 'tags');
   row.append(...tags.map((tag) => label(tag)));
+  if (beta) row.append(label('Beta', 'beta'));
   if (!stores.length) row.append(label('Stores nothing you send', 'fact'));
   if (isMine(id)) row.append(label('You have this one', 'mine'));
   return row;
@@ -538,10 +539,15 @@ const whoCanUse = (access) => (access.includes('group')
 /** For groups, our shared code keeps some more numbers, see shared/access/groups.js. */
 const STORED_FOR_GROUPS = 'It also keeps the numbers of these groups, and of the people who use it there.';
 
+/** In a group, the bot holds what other people wrote, and the person who gets the bot answers for that. So they must know it before. */
+const WHO_CAN_READ = 'In a group, everybody there can ask the bot. All of it is stored in your account, so you could also read what the others have '
+  + 'entered. Tell them before they begin. If you remove the bot here, everything it has stored is gone, for the whole group.';
+
 /** The facts about a bot, as pairs of a title and lines. All of them come from its bot.json. */
 const factsOf = ({ stores, websites, access: who, setup, version }) => [
   ['What it stores', [stores.length ? stores.join(' ') : 'Nothing that you send it.', ALWAYS_STORED,
     ...(who.includes('group') ? [STORED_FOR_GROUPS] : [])]],
+  ...(who.includes('group') ? [['Who can read it', [WHO_CAN_READ]]] : []),
   ['Websites it contacts', [websites.length ? websites.join(', ') : 'None. It talks only to Telegram.']],
   ['Who can use it', [whoCanUse(who)]],
   ['Questions at the start', setup.length ? setup.map((question) => question.label) : ['None.']],
@@ -554,6 +560,8 @@ function explain(bot) {
   part('add-name').textContent = bot.name;
   part('add-labels').replaceChildren(labelsOf(bot));
   part('add-about').textContent = bot.description;
+  part('add-beta').hidden = !bot.beta;
+  part('add-beta').textContent = bot.beta ?? '';
   part('add-chat').replaceChildren(...exampleChat(bot.chat));
   part('add-facts').replaceChildren(...factsOf(bot).flatMap(([title, lines]) => [make('dt', title), ...lines.map((line) => make('dd', line))]));
   // Each bot has a repo of its own, which is called like the bot.

@@ -9,20 +9,23 @@ import { basename, join } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { BOTS } from '../botshelf/package.mjs';
+import { readBot } from '../command/files.mjs';
 import { CATALOG, TAGS } from '../botshelf/page/catalog.js';
-import { addFile, answersSince, newest, nextNumber, reset } from './helpers/played-telegram.mjs';
+import { BOT, addFile, addLine, answersSince, newest, nextNumber, reset, suggested, visible } from './helpers/played-telegram.mjs';
 
 test('the catalog has only tags from the fixed list, and an example for every bot', () => {
   assert.deepEqual(TAGS, ['Files', 'Tools', 'Lists', 'Finance', 'Groups', 'Fun'], 'the list of the plan');
   assert.equal(new Set(CATALOG.map(({ id }) => id)).size, CATALOG.length, 'no bot is there twice');
   assert.equal(CATALOG.at(-1).id, 'hello-world', 'Hello World is the last one');
-  for (const { id, tags, chat } of CATALOG) {
+  for (const { id, tags, chat, beta } of CATALOG) {
     // No tag fits Hello World, see catalog.js.
     assert.ok(id === 'hello-world' ? tags.length === 0 : tags.length >= 1 && tags.length <= 3, `${id} has ${tags.length} tags`);
     assert.ok(tags.every((tag) => TAGS.includes(tag)) && new Set(tags).size === tags.length, id);
+    // Below version 1.0.0, a bot is still being tested, and people must know that before they get it.
+    if (existsSync(folderOf(id))) assert.equal(beta !== undefined, readBot(folderOf(id)).description.version.startsWith('0.'), `${id}: Beta`);
     assert.ok(chat[0].bot === undefined && chat.at(-1).bot, `${id}: the person begins, and the bot has the last word`);
     // A misspelt field would simply not be shown.
-    const known = ['you', 'from', 'pictures', 'press', 'bot', 'qr', 'file', 'buttons'];
+    const known = ['you', 'from', 'pictures', 'press', 'bot', 'qr', 'file', 'buttons', 'typed', 'alone'];
     for (const step of chat) for (const field of Object.keys(step)) assert.ok(known.includes(field), `${id}: ${field}`);
     for (const { qr } of chat) assert.ok(!qr || qr.every((line) => line.length === qr.length), `${id}: a QR code is a square`);
   }
@@ -41,15 +44,48 @@ const folderOf = (id) => BOTS.find((folder) => basename(folder) === id);
 /** Load a file of a bot. */
 const load = (id, path) => import(pathToFileURL(join(folderOf(id), path)).href);
 
-/** Let the person do one step. Returns what Telegram tells the bot: messages, or the press of a button. */
-async function act(step, buttons) {
-  /** Pack a message as Telegram does: https://core.telegram.org/bots/api#message */
-  const message = (content) => ({ message: { message_id: nextNumber(), date: THEN, from: ANN, chat: { id: ANN.id, type: 'private' }, ...content } });
-  if (step.press) {
-    const button = buttons.find(({ text }) => text === step.press);
-    assert.ok(button, `there is a button "${step.press}"`);
-    return [{ callback_query: { id: '1', from: ANN, data: button.callback_data, ...message({}) } }];
+/** The group in which a bot for groups is played: our own number, which never changes, and Telegram's. */
+const GROUP = { id: -100, chat_id: -100 };
+const PEOPLE = [ANN, ...['Ben', 'Carla'].map((name, i) => ({ id: ANN.id + 1 + i, is_bot: false, first_name: name }))];
+/** Does this bot work in groups? Then its example is played in one. */
+const isForGroups = (id) => readBot(folderOf(id)).description.access.includes('group');
+
+/** Press the newest button with this text that is still there. Returns what Telegram tells the bot. */
+function pressIn(chat, person, text) {
+  for (const [number, content] of visible()) {
+    const button = content.reply_markup?.inline_keyboard?.flat().find((one) => one.text === text);
+    if (!button) continue;
+    const which = content.ephemeral_message_parameters ? { ephemeral_message_id: number } : { message_id: number };
+    return { callback_query: { id: '1', from: person, data: button.callback_data, chat_instance: '1', message: { ...which, date: THEN, chat } } };
   }
+  throw new Error(`there is no button "${text}"`);
+}
+
+/** Everything that happens in a group before the example begins: Ann adds the bot, chooses the currency, and everybody joins. */
+async function prepareGroup(deliver) {
+  const chat = { id: GROUP.chat_id, type: 'group' };
+  await deliver({ message: { message_id: nextNumber(), date: THEN, from: ANN, chat, new_chat_members: [BOT] } });
+  await deliver(pressIn(chat, ANN, 'EUR'));
+  for (const person of PEOPLE) await deliver(pressIn(chat, person, 'I\'m in'));
+}
+
+/** Ann types behind the bot's name and taps the first suggestion. Returns the line that appears, in the way of catalog.js. */
+async function typeAndPost({ typed }, deliver) {
+  await deliver({ inline_query: { id: '1', from: ANN, query: typed, offset: '', chat_type: 'group' } });
+  const [{ input_message_content: { message_text: text }, reply_markup }] = suggested();
+  const message_id = addLine({ text, reply_markup });
+  await deliver({ message: { message_id, date: THEN, from: ANN, chat: { id: GROUP.chat_id, type: 'group' }, via_bot: BOT, text, reply_markup } });
+  return { typed, you: text, buttons: rowsOf(reply_markup) };
+}
+
+/** The words on the buttons below a message. Buttons that stand beside each other are a list of their own. */
+const rowsOf = (markup) => markup.inline_keyboard.map((row) => (row.length === 1 ? row[0].text : row.map(({ text }) => text)));
+
+/** Let the person do one step. Returns what Telegram tells the bot: messages, or the press of a button. */
+async function act(step, chat) {
+  /** Pack a message as Telegram does: https://core.telegram.org/bots/api#message */
+  const message = (content) => ({ message: { message_id: nextNumber(), date: THEN, from: ANN, chat, ...content } });
+  if (step.press) return [pressIn(chat, ANN, step.press)];
   if (step.pictures) {
     const { jpeg } = await load('pictures-to-pdf', 'tests/make-pictures.mjs');
     return Array.from({ length: step.pictures }, (_, i) => {
@@ -92,8 +128,8 @@ async function asStep(sent) {
   if (sent.document) step.file = sent.document.name;
   // A button that asks for something in the place of the keyboard isn't below the message, so it would need its own form here.
   assert.ok(!sent.reply_markup?.keyboard, 'the page can\'t draw this kind of button yet');
-  const buttons = sent.reply_markup?.inline_keyboard?.flat().map(({ text }) => text);
-  if (buttons) step.buttons = buttons;
+  if (sent.reply_markup?.inline_keyboard) step.buttons = rowsOf(sent.reply_markup);
+  if (sent.ephemeral_message_parameters) step.alone = true;
   return step;
 }
 
@@ -101,18 +137,28 @@ async function asStep(sent) {
 async function play(id, chat) {
   reset();
   const handlers = {};
-  for (const type of ['message', 'callback_query']) {
+  for (const type of ['message', 'callback_query', 'inline_query']) {
     if (existsSync(join(folderOf(id), 'tgcloud', 'handlers', `${type}.js`))) handlers[type] = (await load(id, `tgcloud/handlers/${type}.js`)).default;
   }
+  const group = isForGroups(id) ? GROUP : null;
+  const place = group ? { id: group.chat_id, type: 'group' } : { id: ANN.id, type: 'private' };
+  /** Give something to the bot, as Telegram would. Our shared code adds which group it is, but Telegram never tells where somebody types. */
+  const deliver = (update) => {
+    const type = Object.keys(update)[0];
+    return handlers[type](update[type], { update, group: type === 'inline_query' ? null : group });
+  };
+  if (group) await prepareGroup(deliver);
   const real = [];
-  let buttons = []; // the ones below the bot's last answer
   for (const step of chat.filter(({ bot }) => bot === undefined)) {
-    const updates = await act(step, buttons);
+    if (step.typed) {
+      real.push(await typeAndPost(step, deliver));
+      continue;
+    }
+    const updates = await act(step, place);
     const before = newest();
     // The pictures of an album arrive all at once.
-    await Promise.all(updates.map((update) => { const type = update.callback_query ? 'callback_query' : 'message'; return handlers[type](update[type]); }));
+    await Promise.all(updates.map(deliver));
     const answers = answersSince(before);
-    buttons = answers.at(-1)?.reply_markup?.inline_keyboard?.flat() ?? [];
     real.push(step, ...await Promise.all(answers.map(asStep)));
   }
   return real;

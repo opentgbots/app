@@ -22,6 +22,10 @@ let database; // the bot's database
 let chat; // number of the message -> what the bot sent
 let files; // file_id -> the content of a file that the person has sent
 let number; // the number of the last message. Telegram numbers the messages of a chat in their order
+let suggestions; // what the bot has suggested last while somebody was typing behind its name
+
+/** The bot itself, as Telegram describes it. */
+export const BOT = { id: 1, is_bot: true, first_name: 'The bot', username: 'played_bot' };
 
 /** Forget everything, as if the bot had just been installed. */
 export function reset() {
@@ -30,6 +34,7 @@ export function reset() {
   chat = new Map();
   files = new Map();
   number = 0;
+  suggestions = [];
 }
 
 /** Read what the bot sent. Without a file it is JSON, and with one it is a form, in which everything but texts and files is JSON. */
@@ -47,13 +52,24 @@ async function telegram(address, options) {
   const method = pathname.split('/').at(-1);
   const sent = await read(options);
   /** A new message of the bot. */
-  const add = () => { number += 1; chat.set(number, sent); return { message_id: number }; };
+  const add = () => {
+    number += 1;
+    chat.set(number, sent);
+    // In a group, a message with these parameters is seen by one person only. Telegram gives it a number of another kind.
+    return sent.ephemeral_message_parameters ? { ephemeral_message_id: number } : { message_id: number };
+  };
   const functions = {
     sendMessage: add,
     sendPhoto: add,
     sendDocument: add,
     editMessageText: () => { chat.set(sent.message_id, sent); return true; },
     answerCallbackQuery: () => true, // the note that appears for a moment. It isn't part of the chat
+    getMe: () => BOT,
+    setMyCommands: () => true,
+    setMySettings: () => true,
+    editEphemeralMessageText: () => { chat.set(sent.ephemeral_message_id, { ...chat.get(sent.ephemeral_message_id), ...sent }); return true; },
+    deleteEphemeralMessage: () => chat.delete(sent.ephemeral_message_id),
+    answerInlineQuery: () => { suggestions = sent.results; return true; },
     getFile: () => ({ file_path: `photos/${sent.file_id}` }),
   };
   if (!functions[method]) throw new Error(`Our played Telegram doesn't know ${method} yet. Add it here`);
@@ -65,6 +81,12 @@ export const kv = createKv(() => database);
 
 /** The messages that the bot has sent since message `since`, as they look now, after all corrections. */
 export const answersSince = (since) => [...chat].filter(([at]) => at > since).map(([, sent]) => sent);
+/** All messages of the bot that can be seen now, the newest first, each with its number. */
+export const visible = () => [...chat].sort(([a], [b]) => b - a);
+/** What the bot has suggested last while somebody was typing behind its name. */
+export const suggested = () => suggestions;
+/** A line of the person has appeared in the chat. The bot didn't send it, but its buttons belong to the bot. */
+export const addLine = (line) => { number += 1; chat.set(number, line); return number; };
 /** The number of the newest message in the chat. */
 export const newest = () => number;
 /** The number for the next message of the person. */

@@ -50,21 +50,50 @@ const QR_CODE = [
  * One step of an example. Either the person does something:
  *   { you: 'a text', from: 'Bob' }   writes a message. With `from`, it is a forwarded message, first written by this person
  *   { pictures: 3 }                  sends so many pictures as one album
- *   { press: 'Make the PDF' }        presses a button below the bot's last message
+ *   { press: 'Make the PDF' }        presses a button below a message of the bot
+ *   { typed: '24 Pizza', you: 'a text', buttons: ['Change'] }   writes "24 Pizza" behind the bot's name and taps the suggestion. The text
+ *                                    and the button below it, which then appear as the person's message, come from the bot
  * or the bot answers, with a text and whatever else belongs to it:
- *   { bot: 'a text', qr: […], file: 'pictures.pdf', buttons: ['Make the PDF'] }
+ *   { bot: 'a text', qr: […], file: 'pictures.pdf', buttons: ['Make the PDF'], alone: true }   `alone`: nobody else in the group sees it
  *
- * The person in the examples is called Ann.
- * @typedef {{ you?: string, from?: string, pictures?: number, press?: string,
- *   bot?: string, qr?: string[], file?: string, buttons?: string[] }} Step
+ * Buttons that stand beside each other are a list inside the list: ['Large button', ['Left', 'Right']].
+ *
+ * The person in the examples is called Ann. A bot for groups is played in a group with Ann, Ben and Carla, in which it is set up already.
+ * @typedef {{ you?: string, from?: string, pictures?: number, press?: string, typed?: string,
+ *   bot?: string, qr?: string[], file?: string, buttons?: (string | string[])[], alone?: boolean }} Step
  */
 
 /**
  * The bots, in the order in which the page shows them. Every bot has one to three tags. Only Hello World has none, because no tag
  * fits: it is there to try things out, and it leaves this list at the end of the development.
- * @type {{ id: string, tags: string[], chat: Step[] }[]}
+ *
+ * `beta` is for a bot that is still being tested. It says what that means, and the bot gets the label "Beta". Take it away when the bot reaches
+ * version 1.0.0.
+ * @type {{ id: string, tags: string[], beta?: string, chat: Step[] }[]}
  */
 export const CATALOG = [
+  {
+    id: 'split-expenses',
+    tags: ['Finance', 'Groups'],
+    beta: 'We are still testing this bot, so it may make mistakes. Try it with something small first, such as one evening with friends, and not '
+      + 'with a whole holiday.',
+    chat: [
+      { press: 'Add an expense' },
+      {
+        bot: 'New expense\n\nWho shares it? Tap a name for a double share, and once more to leave somebody out. Then write the amount.',
+        buttons: [['✓ Ann', '✓ Ben'], '✓ Carla', 'Paid by: Ann', '✍️ Write the amount', ['Who owes whom', 'Close']],
+        alone: true,
+      },
+      { typed: '33.50 Pizza', you: '🧾 33.50 EUR · Pizza\nPaid by Ann\nSplit between Ann, Ben, Carla', buttons: ['Change'] },
+      { press: 'Who owes whom' },
+      {
+        bot: 'Who owes whom:\n\nBen → Ann: 11.17 EUR\nCarla → Ann: 11.16 EUR\n\nPay each other as you like. I never move money. When you have paid, or '
+          + 'got your money, tell me here.',
+        buttons: ['Ben paid me 11.17 EUR', 'Carla paid me 11.16 EUR', 'Close'],
+        alone: true,
+      },
+    ],
+  },
   {
     id: 'qr-code',
     tags: ['Tools'],

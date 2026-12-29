@@ -775,8 +775,7 @@ The first bot of contract version 3 is built, in the repo `split-expenses`. The 
 - **A test found a gap:** somebody without any expense could leave the list while another person was typing an amount for them. Their name
   was then gone. Now the line brings the names along.
 - **"Paid by" opens a list of names.** In experiment 12, each tap went on to the next person, which takes long in a larger group.
-- **"Change" only shows the division for now.** Deleting comes in session 15, and changing
-  later. Lines that are already in the chat will then work too.
+- **"Change" only shows the division for now.** (Since session 15 one can delete there, see below. Lines that were already in the chat work too.)
 
 ### Computing time
 
@@ -803,3 +802,40 @@ ground around it. These have the shapes of the robots on the Bot Shelf.
 - **Checked:** Telegram gave the picture back as it should look, and a second run of the script didn't set it again.
 - **A trap in our live test is gone.** Its part "groups" switched off writing behind the bot's name at the test bot and left it so. That
   would have broken Split Expenses there.
+
+## Split Expenses onto the Bot Shelf (29 December 2026)
+
+Version 0.2.0 can delete expenses and payments, and says what it stores. The repo is public, and the bot is on the Bot Shelf with the label "Beta".
+
+| What | Result |
+| --- | --- |
+| Deleting in the owner's group: the details that only one person sees, the line for everybody, the old line that changes, the menu that goes away | **All four work.** The owner tried it with an expense that version 0.1.0 had stored. In the database, exactly this expense is gone |
+| Does an update keep the expenses? | **Yes.** In the owner's copy, updated from 0.1.0 to 0.2.0, every stored value was the same before and after. Three invented copies with 300, 1,000 and 3,000 expenses gave the same result |
+| Several people delete the same expense at the same moment | The group reads one line about it. Tried only with played people, 25 times |
+| The check before the repo became public | Nothing found: no token, no account number, no name of a bot, no work address, in the files and in everything that was ever committed |
+
+- **An unseen answer below a line from behind the bot's name lives under a chat number of its own**, as experiment 12 had shown. To take it away, one must
+  use the number that comes with the next press, and not the one of the group.
+- **The old line changes too**, which wasn't in the plan. It turns into "Deleted by …" and loses its button. Otherwise it would look as if it still counted.
+- **Nothing of a deleted expense stays in the database**, except a mark without content. It prevents that the line counts again if Telegram delivers it twice.
+- **Taking the bot out of the group deletes nothing.** People may expect the opposite, so the privacy text says it. Everything is gone only when the
+  owner removes the bot on the Bot Shelf.
+- **"What I store" is missing in old groups** until the bot sends or changes its first message there, for example when somebody joins.
+- **Our example chats can now show groups**: buttons beside each other, messages that only one person sees, and the line from behind the bot's name. The test plays
+  the whole group with the real bot. The page also has a new fact for such bots, "Who can read it".
+- **A bot below version 1.0.0 must have the label "Beta"**, and one from 1.0.0 on must not. A test compares the two.
+- **After GitHub makes a repo public, it is locked for some seconds.** Rules for the main branch are refused then, and the search for secrets stays off
+  without any error. So we read every setting back.
+- **All live tests together need 17 databases, and a free account holds ten.** So they run in three rounds, side by side within each. All 160 checks passed.
+- **Cloudflare's reports were missing right after an update**, although the bot worked. The live test now knocks until the first report arrives.
+
+### Italian (29 December 2026)
+
+QR Code, Message Info, Pictures to PDF and Hello World now answer in Italian if the person's Telegram app is set to Italian, and otherwise in English.
+
+- **Telegram names the language with every message and every press** (`language_code`), so nobody has to choose and nothing has to be stored.
+- **Another language needs one more file and one more line.** A test compares all files, so that no text can be missing.
+- **Not translated yet:** Split Expenses, the Bot Shelf, and the few texts of our shared code, such as "This is not your bot." In a group, people may have
+  different languages, so Split Expenses needs a decision first.
+- **Installed bots stay English** until their owner presses "Update".
+- **Not tried yet:** the Italian texts on a real phone.

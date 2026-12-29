@@ -51,8 +51,19 @@ function message(step) {
   if (step.file) bubble.append(make('strong', step.file, 'file'));
   const text = step.you ?? step.bot;
   if (text) bubble.append(make('span', text, 'words'));
+  // In a group, this difference matters more than anything else.
+  if (step.alone) bubble.append(make('small', 'Only you see this', 'alone'));
   return bubble;
 }
+
+/**
+ * Pictures of the buttons below a message, one row after the other. As real buttons, people would press them and wonder why nothing happens.
+ */
+const below = ({ buttons = [], bot }) => buttons.map((row) => {
+  const line = make('div', '', `row ${bot === undefined ? 'mine' : ''}`);
+  line.append(...[row].flat().map((text) => make('span', text, 'below')));
+  return line;
+});
 
 /**
  * Draw a whole example.
@@ -61,6 +72,6 @@ function message(step) {
  */
 export const exampleChat = (steps) => steps.flatMap((step) => {
   if (step.press) return [make('small', `You press “${step.press}”`, 'press')];
-  // The buttons are only a picture of buttons. As real ones, people would press them and wonder why nothing happens.
-  return [message(step), ...(step.buttons ?? []).map((text) => make('span', text, 'below'))];
+  const typed = step.typed ? [make('small', `You write “${step.typed}”, and this appears for everybody`, 'press')] : [];
+  return [...typed, message(step), ...below(step)];
 });

@@ -497,7 +497,7 @@ test('the page offers our real bots, and each of them can be installed', { skip:
   const { files } = packBotShelf();
   const list = JSON.parse(files['/files/bots.json'].text);
   assert.deepEqual(list.map(({ id, name }) => [id, name]), [
-    ['qr-code', 'QR Code'], ['message-info', 'Message Info'], ['pictures-to-pdf', 'Pictures to PDF'], ['hello-world', 'Hello World'],
+    ['split-expenses', 'Split Expenses'], ['qr-code', 'QR Code'], ['message-info', 'Message Info'], ['pictures-to-pdf', 'Pictures to PDF'], ['hello-world', 'Hello World'],
   ]);
   assert.deepEqual(list.map(({ id }) => id), CATALOG.map(({ id }) => id), 'the page finds the tags and the example of each one');
   for (const description of list) {

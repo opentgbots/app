@@ -24,7 +24,7 @@ The master bot and the bots that it offers must be next to each other:
 
     mkdir -p ~/opentgbots
     cd ~/opentgbots
-    for repo in app hello-world qr-code message-info pictures-to-pdf; do git clone https://github.com/opentgbots/$repo.git; done
+    for repo in app hello-world qr-code message-info pictures-to-pdf split-expenses; do git clone https://github.com/opentgbots/$repo.git; done
     cd app
 
 All commands below work only inside the folder `app`.
