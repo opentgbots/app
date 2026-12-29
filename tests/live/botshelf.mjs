@@ -58,7 +58,7 @@ await Promise.all([
 
   async function bot() {
     const [me, menu] = await Promise.all([telegram('getMe'), telegram('getChatMenuButton')]);
-    check('it may create bots, and Telegram tells it about them', me.can_manage_bots && hook.allowed_updates?.includes('managed_bot'));
+    check('it may create bots, and Telegram sends it messages and nothing else', me.can_manage_bots && String(hook.allowed_updates) === 'message');
     check('the button "Open" leads to the page', menu.web_app?.url === `${origin}/`);
     check('Telegram had no trouble reaching it', !hook.last_error_message, hook.last_error_message);
   },

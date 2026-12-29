@@ -9,13 +9,14 @@ import { test } from 'node:test';
 import { BOTS, packBotShelf } from '../botshelf/package.mjs';
 import { createAccess } from '../botshelf/page/access.js';
 import { CATALOG } from '../botshelf/page/catalog.js';
+import { createChoice } from '../botshelf/page/choice.js';
 import { createLetters } from '../botshelf/page/letters.js';
 import { POLICY } from '../botshelf/page/privacy.js';
 import { createSend } from '../botshelf/page/send.js';
 import { RECORD } from '../botshelf/page/stored.js';
 import { createVault } from '../botshelf/page/vault.js';
 import { readInitData, readNote, writeNote } from '../botshelf/proof.js';
-import { createServer } from '../botshelf/server.js';
+import { UPDATES, createServer } from '../botshelf/server.js';
 import { readShared } from '../command/files.mjs';
 import { createCloudflare, tokenLink } from '../installer/cloudflare.js';
 import { createInstaller } from '../installer/installer.js';
@@ -193,6 +194,14 @@ test('everybody can read the privacy policy, and it contains the whole record of
 
   await tell({ message: { chat: { id: 1, type: 'private' }, text: '/privacy' } });
   assert.ok(calls[0].sent.text.includes(`${ORIGIN}/privacy`));
+});
+
+test('the bot says nothing about new or changed bots any more, and doesn\'t ask Telegram for that news', async () => {
+  const { calls, tell } = serverWith();
+  assert.deepEqual(UPDATES, ['message']);
+  // Telegram could still deliver some that were already on their way.
+  assert.equal((await tell({ managed_bot: { user: { id: 1 }, bot: { id: 5, username: 'a_bot' } } })).status, 200);
+  assert.deepEqual(calls, []);
 });
 
 test('only Telegram can tell our bot something', async () => {
@@ -415,6 +424,46 @@ test('without a safe place, the access stays in this one window', async () => {
   // This Telegram promises a safe place, but never answers.
   const silent = { isVersionAtLeast: () => true, SecureStorage: { getItem() {} } };
   assert.equal(await createVault(silent, memory(), 5).isSafe(), false);
+});
+
+// --- The bot that a new person has picked ------------------------------------------------------------------------------
+
+test('the page still knows the picked bot after the person has connected their account', async () => {
+  const phone = memory();
+  /** Open the page anew: everything that it had in memory is gone, and only the phone's storage is left. */
+  const openPage = () => createChoice(createVault(telegramWith(null), phone));
+  const start = 1_000_000;
+  assert.equal(await openPage().recall(start), null, 'nobody has picked anything yet');
+
+  await openPage().remember('qr-code', start);
+  assert.equal(await openPage().recall(start + 59 * 60_000), 'qr-code', 'signing up at Cloudflare may take a while');
+  await openPage().remember('message-info', start);
+  assert.equal(await openPage().recall(start), 'message-info', 'the last choice counts');
+
+  await openPage().forget();
+  assert.equal(await openPage().recall(start), null);
+});
+
+test('an old choice and an unreadable one count as none, and leave the phone', async () => {
+  const phone = memory();
+  const choice = createChoice(createVault(telegramWith(null), phone));
+  await choice.remember('qr-code', 0);
+  assert.equal(await choice.recall(60 * 60_000), null, 'after an hour, the person sees all bots first');
+  assert.equal(phone.data.size, 0);
+  phone.setItem('picked', 'no JSON');
+  assert.equal(await choice.recall(), null);
+  assert.equal(phone.data.size, 0);
+});
+
+test('nothing asks for Cloudflare before the person has picked a bot', () => {
+  const html = readFileSync(new URL('../botshelf/page/index.html', import.meta.url), 'utf8').replace(/<!--.*?-->/gs, '');
+  /** The text of one part of the page. */
+  const partOf = (id) => html.match(new RegExp(`<section id="${id}".*?</section>`, 's'))[0];
+  for (const id of ['loading', 'first', 'add']) assert.doesNotMatch(partOf(id), /cloudflare/i, id);
+  assert.match(partOf('host'), /Connect my Cloudflare account/);
+  // The page offers only places that work today.
+  assert.equal(partOf('host').match(/<h2>/g).length, 1);
+  assert.doesNotMatch(html, /maybe later/i);
 });
 
 // --- The package ----------------------------------------------------------------------------------------------------------

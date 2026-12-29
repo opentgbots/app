@@ -40,6 +40,8 @@ export const RECORD = [
     lines: [
       'Your key to Cloudflare, in Telegram\'s safe storage. "Forget my Cloudflare access" deletes it there. If your Telegram has no safe storage, the key is gone when you close the page.',
       'After "Authorize", this also ends the access at Cloudflare. A key that you pasted has to be deleted at Cloudflare too.',
+      'The bot that you picked, so that this page still knows it after you have connected Cloudflare. It is deleted right after that. If you '
+        + 'stop halfway, it counts for an hour and is deleted when you next open this page.',
     ],
   },
   {

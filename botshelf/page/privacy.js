@@ -9,7 +9,7 @@
 import { RECORD } from './stored.js';
 
 /** The day of the last change. People see it under the title. */
-export const VERSION = '28 December 2026';
+export const VERSION = '29 December 2026';
 
 /** Web addresses in the lines become links. */
 export const POLICY = [

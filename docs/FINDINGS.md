@@ -574,8 +574,8 @@ the button "Create my bot". Tags and examples are in our own catalog, `botshelf/
 - **GitHub now fetches the four bots before it runs the tests.** Until now, it skipped the tests that need them.
 - **The date in the example of Message Info is our guess of how it looks.** Telegram writes it in the language and time zone of the reader,
   and its documentation shows no picture of this form.
-- **People see the available bots only after they have connected Cloudflare.** The plan had it the other way round: first pick a bot, then
-  connect. This is still open.
+- **People saw the available bots only after they had connected Cloudflare.** The plan had it the other way round: first pick a bot, then
+  connect. Session 12 changed that, see below.
 
 ### Tried on the iPhone, and a revoked token (29 December 2026)
 
@@ -611,3 +611,62 @@ about a change.
 
 The owner updated all installed bots and saw no such message after revoking a token. That doesn't settle the question: we don't know whether that
 bot had been created with one tap, and Telegram tells us only about those. We try again with a new bot, once Telegram allows creating one.
+
+## Split Expenses planned, and the bots before Cloudflare (29 December 2026)
+
+### What Splitwise and Splid do
+
+From their own help pages and shop pages, and from reviews. We didn't install either app.
+
+| | Splitwise | Splid |
+| --- | --- | --- |
+| Getting in | Everybody needs an account | No account. A group is joined with a code |
+| Free version | [4 expenses a day](https://kb.splitwise.com/pro/what-is-splitwise-pro), with ads | One group, according to reviews |
+| Who may change an expense | [Everybody in the group](https://kb.splitwise.com/groups/can-i-prevent-group-members-from-changing-expenses-or-set-permissions), with a log | Not documented. Reviews complain that nobody is told about deletions |
+| Somebody leaves with a debt | [Blocked](https://kb.splitwise.com/groups/how-do-i-remove-a-person-from-a-group) until it is settled | According to reviews, one has to start a new group |
+| Cents that don't divide evenly | Not documented | Not documented |
+
+The first version of Split Expenses is in the plan: join, add an expense, pick the people, see who owes whom, pay back, change or delete, and
+all expenses as a file.
+
+### What Telegram allows in a group
+
+Read in the documentation of Bot API 10.5. **None of this has been tried yet.** Session 13 begins with that, on real phones.
+
+| Question | Answer in the documentation |
+| --- | --- |
+| Can a bot list the people in a group? | No, only the administrators. It hears of people who join or leave later, and of whoever presses one of its buttons |
+| Can only one person see a message in a group? | [Yes, since July 2026](https://core.telegram.org/bots/api#ephemeral-messages-and-commands). Any bot may answer a button or an unseen command in this way within 15 seconds. Telegram doesn't promise that the message arrives, "especially if the user is offline" |
+| Can a command be unseen by the others? | Yes, if the bot declares it so. Choosing a command from the list sends it at once, so there is no moment to type an amount behind it |
+| Can others see what a person writes in answer to such a message? | **The documentation doesn't say.** If they can, the amount needs number buttons |
+| Does a bot hear when somebody tags it in a group? | **Unclear.** The list of what a bot with privacy mode receives doesn't name tags, but the text about ForceReply does |
+| Can a button in a group open a page? | A normal page button works only in private chats. A direct link works in groups, but its page must first be set up by hand in BotFather. We found no call for that |
+| Can the new message type with a page inside (widget) do it? | Not yet: for now, it can be sent only to private chats |
+| Do installed bots need another connection to Telegram for groups? | No. Joining, leaving and moving to a larger group (supergroup) arrive as normal messages, which we already receive |
+
+- **The typed command "/add 24 Pizza" was our first idea, and the owner didn't like it.** The approved way has one entry in the command list. It opens
+  a menu that only this person sees, and the rest is buttons.
+- **The plan promised "the fewest payments".** Finding the smallest number is a hard problem for large groups. For up to about twelve people with an open
+  amount, all combinations can be tried. Above that, the simple method never needs more payments than one less than the number of people.
+
+### The bots come first
+
+A new person now sees all available bots and their explanations before anything asks for Cloudflare. After "Create my bot", the page asks where the
+bot should live. The only place offered is the person's own Cloudflare account, because no other one works today. The card "Maybe later" is gone.
+
+| What | Result |
+| --- | --- |
+| Does the first page or an explanation name Cloudflare? | **No.** A test checks it |
+| Does the page know the picked bot after connecting? | **Yes**, with a pasted key and with "Authorize", also if the page was closed and opened again meanwhile |
+| Everything that worked before, in a browser with a stand-in for Telegram and Cloudflare | One tap, a pasted token, Check code, Update, Remove, Forget in both ways, and "Try again": all of it still works |
+| iPhone size (390 points) in light and dark, and a very small phone (320) in light | Nothing sticks out |
+
+- **The picked bot is written down on the phone, never on our server.** It counts for an hour. Without that limit, somebody who comes back days later
+  would be asked for Cloudflare before seeing the bots. The record "What we store" names it.
+- **People with a shelf on another phone** have a link of their own at the top of the first page, so they don't need to pick a bot first.
+- **The person presses "Create my bot" a second time after connecting.** So the note about who else could control the bot is beside the button again.
+- **The test message about new or changed bots is gone**, and we no longer ask Telegram for this kind of news. A new bot is announced by a normal message,
+  so one tap doesn't need it. The rest of experiment 10 needs it again for a short time.
+- **The stand-in can now run several times at once**, with `PORT=8791` before the command.
+
+The page is online, and `npm run test:botshelf` passes against it. Not tried yet: the new order on a real phone.

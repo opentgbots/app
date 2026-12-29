@@ -73,6 +73,10 @@ body:not([aria-busy="false"]) #busy { opacity: 1; }
 #status.good { --tone: var(--good); }
 #status.bad { --tone: var(--danger); }
 
+/* Good news inside a card. */
+.ready { font-weight: 600; }
+.ready::before { content: "✓ "; color: var(--good); }
+
 /* --- Cards --- */
 .card { margin: 1rem 0; padding: 1rem; border-radius: 1rem; background: var(--card); }
 .card > :last-child { margin-bottom: 0; }

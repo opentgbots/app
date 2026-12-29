@@ -16,6 +16,7 @@
  * To see a page that can't start: /stage/files/no, and /stage/files/yes for back to normal.
  *
  * Usage: node tests/live/stage.mjs, then open http://localhost:8790
+ * With PORT=8791 before it, it uses another port, so that several stages can run at the same time.
  */
 
 import { createHmac } from 'node:crypto';
@@ -25,7 +26,7 @@ import { createServer } from '../../botshelf/server.js';
 import { fakeMailboxes } from '../helpers/fake-mailbox.mjs';
 import { BOT_TOKEN, CLOUDFLARE_TOKEN, fakeWorld } from '../helpers/fake-world.mjs';
 
-const PORT = 8790;
+const PORT = Number(process.env.PORT ?? 8790);
 const ORIGIN = `http://localhost:${PORT}`;
 const env = { BOT_TOKEN: '99:stage', WEBHOOK_SECRET: 'stage', BOT_USERNAME: 'stage_bot', OAUTH_CLIENT_ID: 'stage', MAILBOX: fakeMailboxes() };
 const world = fakeWorld();

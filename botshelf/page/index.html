@@ -30,22 +30,31 @@
       <button id="start-again" hidden>Try again</button>
     </section>
 
-    <section id="access" hidden>
+    <!-- The first page for everybody without access to a Cloudflare account. It shows the bots, and asks for nothing. -->
+    <section id="first" hidden>
       <h1>Your own bots, on your own shelf</h1>
       <p>Pick a bot, and get your own private copy of it. You don't need to know anything about computers.</p>
+      <button id="come-back" class="link">Been here before? Get your Bot Shelf back</button>
+      <h2>Available bots</h2>
+      <p class="hint">Tap one to see what it does.</p>
+      <div id="first-available"></div>
+      <button class="link to-stored">What we store</button>
+      <button class="link to-privacy">Privacy policy</button>
+    </section>
+
+    <!-- After "Create my bot", if there is no access yet. page.js fills in the title and the line below it. Every place that really works
+         gets a card of its own here. So far there is only one. -->
+    <section id="host" hidden>
+      <h1 id="host-title"></h1>
+      <p id="host-line"></p>
       <div class="card">
-        <h2>First, a home for your bots</h2>
-        <p>Your bots live in an account at Cloudflare, a company that runs programs on the internet. The account is free, and it belongs to you.</p>
-        <p>You connect it to Open-Source Bots once. That takes about 15 minutes if you have no account yet. Afterwards, a new bot takes about two.</p>
-        <p>Been here before? Use the same Cloudflare account, and your Bot Shelf comes back.</p>
+        <h2>Your own Cloudflare account</h2>
+        <p>Cloudflare is a company that runs programs on the internet. The account is free, and it belongs to you. So do your bots and their data.</p>
+        <p>You connect it once. That takes about 15 minutes if you have no account yet. Afterwards, a new bot takes about two.</p>
         <!-- Once Cloudflare lets everybody use "Authorize", that button becomes the main one, and the key the other way. -->
         <button id="to-connect">Connect my Cloudflare account</button>
         <button id="allow" class="quiet">Continue with "Authorize"</button>
         <p class="hint">Test version: "Authorize" will be the easy way for everybody. For now, Cloudflare allows it only to the makers of this bot.</p>
-      </div>
-      <div class="card later">
-        <h2>No account of your own? <span class="tag">Maybe later</span></h2>
-        <p>One day, we may offer to run your bots for you. You can't choose this yet. If it comes, your bot's data would be with us instead of with you, and you would see a full list of it before you decide.</p>
       </div>
       <button class="link to-stored">What we store</button>
       <button class="link to-privacy">Privacy policy</button>
@@ -126,6 +135,8 @@
       <!-- The button is at the end, right beside the note about who else could control the bot. Nobody should press it without having
            that note in front of them. -->
       <div class="card">
+        <!-- Visible after the person has picked this bot and then connected their account. -->
+        <p id="connected" class="ready" hidden>Your account is connected. Now create your bot.</p>
         <button id="create">Create my bot</button>
         <!-- Visible while Telegram's own window for creating a bot is open. -->
         <div id="creating" hidden>

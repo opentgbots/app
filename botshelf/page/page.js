@@ -1,7 +1,8 @@
 /**
  * The page that opens inside Telegram: the "Bot Shelf" with the person's bots, and everything one can do with them.
  *
- * Below the person's own bots are all bots that one can get. Tapping one opens its explanation, and only there one can create it.
+ * Everybody sees the bots that one can get first. Tapping one opens its explanation, and only there one can create it. Whoever hasn't
+ * connected a Cloudflare account yet is asked for it only then. With an account, the person's own bots stand above the available ones.
  *
  * All the work happens here, on the person's phone: the page runs the same installer as the command for computers.
  */
@@ -11,6 +12,7 @@ import { createInstaller, isOlder, placeFor } from '/installer/installer.js';
 import { createAccess } from './access.js';
 import { CATALOG, TAGS } from './catalog.js';
 import { exampleChat } from './chat.js';
+import { createChoice } from './choice.js';
 import { createLetters } from './letters.js';
 import { robot } from './robot.js';
 import { createSend } from './send.js';
@@ -21,12 +23,13 @@ const telegram = window.Telegram.WebApp;
 const { ask, forInstaller } = createSend(telegram.initData);
 const vault = createVault(telegram, window.sessionStorage);
 const access = createAccess({ vault, ask, origin: window.location.origin });
+const choice = createChoice(vault);
 const letters = createLetters(ask);
 
 /** The parts of the page. Exactly one is visible. */
-const PARTS = ['loading', 'access', 'connect', 'waiting', 'home', 'pick', 'add', 'making', 'bot', 'gone', 'stored'];
-/** From here, "Back" leads one step back: usually to the shelf, or to the first page if there is no access yet. While something is being installed, there is no way back. */
-const WITH_BACK = ['connect', 'pick', 'add', 'bot', 'gone', 'stored'];
+const PARTS = ['loading', 'first', 'host', 'connect', 'waiting', 'home', 'pick', 'add', 'making', 'bot', 'gone', 'stored'];
+/** From here, "Back" leads one step back, see `goBack`. While something is being installed, there is no way back. */
+const WITH_BACK = ['host', 'connect', 'pick', 'add', 'bot', 'gone', 'stored'];
 
 /**
  * Opens BotFather at "delete a bot". Telegram documents this link: https://core.telegram.org/api/bots/managed-bots
@@ -48,6 +51,7 @@ const STEPS = {
 
 let catalogue; // all bots that one can get: what their bot.json says, with our tags and examples from catalog.js
 let picked = null; // the description of the bot that the person is about to add
+let wanted = null; // the description of the bot for which the person is connecting their account, or null if they only want their shelf back
 let homeless = null; // the token of a new Telegram bot for which the person has to pick again what it should become, see `start`
 let shared; // the code that every bot gets from us
 let accessToken = null; // the access to Cloudflare. It lives only here, and is gone when the page closes
@@ -170,11 +174,59 @@ async function guarded(work) {
 
 // --- The access to Cloudflare ----------------------------------------------------------------------------------------
 
-/** Show the first page, with a fresh link. It is prepared early: phones open a new window only directly after a press. */
-async function askForAccess() {
+/** Show the first page: all bots that one can get. Nothing here asks for Cloudflare. */
+function showFirst() {
   accessToken = null;
+  wanted = null;
+  // We can no longer see the person's bots, so we must not go on as if we did.
+  bots = [];
+  states.clear();
+  listBots(part('first-available'));
+  show('first');
+}
+
+/**
+ * Ask where the bots should live, and offer to connect the account.
+ *
+ * The link to Cloudflare is prepared here, before anybody presses the button: phones open a new window only directly after a press.
+ * @param {object | null} [bot] the description of the bot that the person wants. Without it, they want their own shelf back
+ */
+async function askForAccess(bot = null) {
+  accessToken = null;
+  wanted = bot;
   signIn = await access.link();
-  show('access');
+  part('host-title').textContent = bot ? 'Where should your bot live?' : 'Get your Bot Shelf back';
+  part('host-line').textContent = bot ? `${bot.name} needs a home on the internet, so that it can answer you day and night. For now, there is one place:`
+    : 'Connect the same Cloudflare account as before. Your bots are still there.';
+  show('host');
+  if (!await vault.isSafe()) say('This Telegram can\'t keep your access safely, so it forgets it when you close this page. Better use your phone.');
+}
+
+/** There is access now. Go on with whatever the person came for. */
+async function goOn() {
+  // The button "Continue" in the chat brings a note about a new bot along. An old button for a bot that has already moved in does nothing.
+  const note = address.get('note');
+  if (note) {
+    const { token } = await ask('bot-token', { note });
+    await openShelf();
+    address.delete('note'); // it is used once, even if the person connects another account later
+    // Telegram doesn't tell us for which of our bots it was created, and we don't store it. If an install has already begun,
+    // the place in the person's account tells us. Otherwise the person picks once more.
+    const begun = bots.find(({ place }) => catalogue.some(({ id }) => place === placeFor(id, token)));
+    if (begun?.version) return;
+    if (begun) await installWith(catalogue.find(({ id }) => begun.place === placeFor(id, token)).id, token, true);
+    else askAgain(token);
+    return;
+  }
+  const id = await choice.recall();
+  await openShelf();
+  if (!published(id)) return;
+  await choice.forget();
+  wanted = null;
+  // Back to the bot that they had picked, with the button in view. What they have read before is above it.
+  pick(id);
+  part('connected').hidden = false;
+  part('create').parentElement.scrollIntoView({ block: 'end' });
 }
 
 /**
@@ -223,21 +275,30 @@ function goToCloudflare() {
     if (letter.refused) {
       letters.done('sign-in');
       await access.cancel();
-      await askForAccess();
+      await askForAccess(wanted);
       say('You didn\'t allow it, so nothing has changed.');
     } else if (await useCode(letter)) {
-      await openShelf();
+      await goOn();
     } else {
-      await askForAccess();
+      await askForAccess(wanted);
       say('That didn\'t work. Please try again.', 'bad');
     }
-  })).catch(async (error) => { await askForAccess().catch(() => {}); say(error.message, 'bad'); });
+  })).catch(async (error) => {
+    // If we already have access, only the last step failed, for example a look into the account. Then "Authorize" once more wouldn't help.
+    if (visible === 'loading') await (accessToken ? openShelf() : askForAccess(wanted)).catch(() => showFirst());
+    say(error.message, 'bad');
+  });
 }
 for (const id of ['allow', 'again']) part(id).addEventListener('click', () => { say(''); goToCloudflare(); });
-part('stop').addEventListener('click', () => show('access'));
+part('stop').addEventListener('click', () => show('host'));
 
 // --- The other way to Cloudflare: a pasted key -----------------------------------------------------------------------------
 
+/** For people who have a shelf already, for example on a new phone. They don't have to pick a bot first. */
+onPress('come-back', async () => {
+  await choice.forget();
+  await askForAccess();
+});
 part('to-connect').addEventListener('click', () => { say(''); show('connect'); });
 /** Cloudflare's pages open in the browser. This page stays open behind it. */
 for (const [id, link] of [
@@ -260,8 +321,9 @@ onPress('use-key', async () => {
   await access.paste(key);
   part('key').value = '';
   accessToken = key;
-  await openShelf();
-  say(bots.length ? 'Connected. Welcome back.' : 'Connected. Now add your first bot.', 'good');
+  await goOn();
+  // On the page of the bot that they had picked, there is a line about it already, right beside the button.
+  if (visible === 'home') say(bots.length ? 'Connected. Welcome back.' : 'Connected. Now add your first bot.', 'good');
 });
 
 // --- The shelf ---------------------------------------------------------------------------------------------------------
@@ -372,12 +434,24 @@ function showState(state) {
   part('open').hidden = !chosen.version || state === 'refused';
 }
 
+let storedFrom = null; // the part from which the person opened "What we store"
+
 function goBack() {
   say('');
-  // "What we store" can also be opened before there is any access.
   const from = visible;
+  // Both can belong to the page that asks where the bots should live. Nobody should lose their place there.
+  if (from === 'connect' || (from === 'stored' && storedFrom === 'host')) {
+    show('host');
+    return;
+  }
+  if (from === 'host' && wanted) { // back to the explanation of the bot, which is still filled in
+    choice.forget().catch(() => {});
+    show('add');
+    return;
+  }
+  // "What we store" and the explanations can also be opened before there is any access.
   if (accessToken) showShelf();
-  else show('access');
+  else showFirst();
   // From an explanation, go back to where the person was in the list. So they can look at one bot after the other.
   if (from === 'add') window.scrollTo(0, listAt);
 }
@@ -454,8 +528,8 @@ function askAgain(token) {
  * What our shared code keeps for every bot, whatever the bot itself stores: see shared/access/d1-store.js and
  * shared/adapter/once.js. A bot.json doesn't mention it, so we do.
  */
-const ALWAYS_STORED = 'Like every bot here, it also keeps your Telegram number and the numbers of your latest messages. All of it stays in your '
-  + 'own Cloudflare account.';
+const ALWAYS_STORED = 'Like every bot here, it also keeps your Telegram number and the numbers of your latest messages. All of it stays in an '
+  + 'account that belongs to you, not with us.';
 
 /** What to say about each kind of access that a bot.json can name. So far there is only one. */
 const WHO = { owner: 'Only you. It refuses everybody else.' };
@@ -495,10 +569,22 @@ function pick(id) {
     busy(() => installWith(id, token, true)).catch((error) => say(error.message, 'bad'));
     return;
   }
-  if (visible === 'home') listAt = window.scrollY;
+  if (['home', 'first'].includes(visible)) listAt = window.scrollY;
   explain(picked);
   part('trouble').hidden = true;
+  part('connected').hidden = true;
   show('add');
+}
+
+/**
+ * The person wants the bot whose explanation is open. Without access, ask first where it should live.
+ * @returns {Promise<boolean>} true if there is access, so that the bot can be created now
+ */
+async function hasHome() {
+  if (accessToken) return true;
+  await choice.remember(picked.id);
+  await askForAccess(picked);
+  return false;
 }
 
 /** Show the progress page. `now` is the step that is going on; everything before it is ready. */
@@ -576,6 +662,7 @@ onPress('create', async () => {
   if (!telegram.isVersionAtLeast('9.6')) {
     throw new Error('Your Telegram is too old for this. Update it, or use a token from BotFather below.');
   }
+  if (!await hasHome()) return;
   // Bot names are unique in all of Telegram, so we suggest one with a random end. The person can change it. Telegram allows
   // 32 characters, and no dashes.
   const random = [...crypto.getRandomValues(new Uint8Array(3))].map((byte) => byte.toString(16).padStart(2, '0')).join('');
@@ -613,6 +700,9 @@ onPress('create', async () => {
 
 onPress('paste', async () => {
   const token = part('token').value.trim();
+  if (!token) throw new Error('Paste the token first.');
+  // The token stays in its field meanwhile. We save it nowhere, so it is gone if the page closes.
+  if (!await hasHome()) return;
   part('token').value = '';
   await installWith(picked.id, token);
 });
@@ -691,12 +781,14 @@ onPress('forget', async () => {
     + 'here. To get everything back, just connect the same Cloudflare account again.', 'Forget')) return;
   const pasted = await access.isPasted();
   const ended = await access.forget();
-  await askForAccess();
+  await choice.forget();
   if (pasted) {
+    await askForAccess(); // "Back" leads there
     show('connect'); // the link for deleting the key is there
     say('Your phone has forgotten the key, and your bots keep running. The key itself still works. To end it, delete "OpenSourceBots" with the link at the end of this page.');
     return;
   }
+  showFirst();
   say(ended ? 'The access has ended, and your bots keep running. To see your Bot Shelf again, connect the same Cloudflare account.'
     : 'Your bots keep running. This phone has forgotten the access, but Cloudflare didn\'t confirm. You can end it in your Cloudflare profile.', ended ? 'good' : 'bad');
 });
@@ -706,7 +798,7 @@ for (const { title, lines } of RECORD) {
   list.append(...lines.map((line) => make('li', line)));
   part('record').append(make('h2', title), list);
 }
-for (const button of document.querySelectorAll('.to-stored')) button.addEventListener('click', () => { say(''); show('stored'); });
+for (const button of document.querySelectorAll('.to-stored')) button.addEventListener('click', () => { say(''); storedFrom = visible; show('stored'); });
 
 /** The policy is a page of its own, for the browser, so that people can also read it before they open Telegram. */
 for (const button of document.querySelectorAll('.to-privacy')) button.addEventListener('click', () => telegram.openLink(`${window.location.origin}/privacy`));
@@ -737,26 +829,18 @@ window.history.replaceState(null, '', '/');
 async function start() {
   // Both take a moment, so they happen at the same time.
   [[catalogue, shared]] = await Promise.all([Promise.all([loadCatalogue(), load('/files/shared.json')]), enter()]);
-  if (!accessToken) {
-    await askForAccess();
-    if (!await vault.isSafe()) say('This Telegram can\'t keep your access safely, so it forgets it when you close this page. Better use your phone.');
+  if (accessToken) {
+    await goOn();
     return;
   }
-  // The other button "Continue" brings a note about a new bot along. An old button for a bot that has already moved in
-  // does nothing.
-  const note = address.get('note');
-  if (note) {
-    const { token } = await ask('bot-token', { note });
-    await openShelf();
-    // Telegram doesn't tell us for which of our bots it was created, and we don't store it. If an install has already begun,
-    // the place in the person's account tells us. Otherwise the person picks once more.
-    const begun = bots.find(({ place }) => catalogue.some(({ id }) => place === placeFor(id, token)));
-    if (begun?.version) return;
-    if (begun) await installWith(catalogue.find(({ id }) => begun.place === placeFor(id, token)).id, token, true);
-    else askAgain(token);
-    return;
-  }
-  await openShelf();
+  // The person has closed the page while they were connecting their account. They have picked their bot already, so go on from there.
+  const bot = published(await choice.recall());
+  if (bot) {
+    picked = bot;
+    explain(bot); // "Back" leads there
+    await askForAccess(bot);
+  } else if (address.has('note')) await askForAccess(); // they have created a bot, so they have been here before
+  else showFirst();
 }
 
 /** Start the page. If that fails, there must always be something to press. */
@@ -767,7 +851,7 @@ function begin() {
   busy(start).catch(async (error) => {
     // Without "catalogue", the start stopped so early that nothing would work yet, so "Try again" is all we offer. Later, with an
     // access, there is the shelf, unless an install is showing its own "Try again". Without an access, there is the first page.
-    if (visible === 'loading' && catalogue) await (accessToken ? openShelf() : askForAccess()).catch(() => {});
+    if (visible === 'loading' && catalogue) await (accessToken ? openShelf().catch(() => {}) : showFirst());
     part('looking').hidden = true;
     part('start-again').hidden = false; // seen only if the first part is still the visible one
     say(error.message, 'bad');

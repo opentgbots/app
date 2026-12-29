@@ -29,8 +29,8 @@ import { refuse, toBot, toCloudflare } from './relay.js';
 /** How long a person has to go on after creating a bot, or after pressing "Authorize", in seconds: one hour. */
 const NOTE_SECONDS = 60 * 60;
 
-/** The updates that we want from Telegram. "managed_bot" isn't sent unless one asks for it. */
-export const UPDATES = ['message', 'managed_bot'];
+/** The updates that we want from Telegram. News about a bot that was created through us also comes as a message. */
+export const UPDATES = ['message'];
 
 /**
  * What our page may do. The browser enforces this, even if somebody managed to slip foreign code into the page:
@@ -122,7 +122,7 @@ export function createServer(files, send = (...call) => fetch(...call)) {
     if (!env.WEBHOOK_SECRET || request.headers.get('X-Telegram-Bot-Api-Secret-Token') !== env.WEBHOOK_SECRET) {
       return new Response('refused', { status: 403 });
     }
-    const { message, managed_bot: change } = await request.json();
+    const { message } = await request.json();
     if (message?.managed_bot_created) {
       // The person has just created a bot through us. We write down for ourselves whose bot it is, in a signed note
       // inside the button, because we have no database.
@@ -134,11 +134,6 @@ export function createServer(files, send = (...call) => fetch(...call)) {
       await telegram(env, 'sendMessage', { chat_id: message.chat.id, text: `What happens to your data: ${origin}/privacy` });
     } else if (message?.chat.type === 'private') {
       await sendButton(env, origin, message.chat.id, 'Pick a bot, and get your own private copy of it.', 'Open Bot Shelf');
-    } else if (change) {
-      // Telegram sends this for a new bot, a new token and a new owner, without saying which. This message exists only in
-      // the test version: it shows us what we still hear after the owner has revoked the token (experiment 10).
-      await telegram(env, 'sendMessage', { chat_id: change.user.id, text: `(Only for our test, you can ignore this.) Telegram told me that @${change.bot.username} is new or has changed.` })
-        .catch(() => {}); // the person may have blocked us, and then there is nobody to tell
     }
     return new Response('OK');
   }
