@@ -10,19 +10,22 @@ import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { BOTS } from '../botshelf/package.mjs';
 import { readBot } from '../command/files.mjs';
-import { CATALOG, TAGS } from '../botshelf/page/catalog.js';
+import { CATALOG, TAGS, chatIn } from '../botshelf/page/catalog.js';
+import { LANGUAGES, wordsFor } from '../botshelf/page/language.js';
 import { BOT, addFile, addLine, answersSince, newest, nextNumber, reset, suggested, visible } from './helpers/played-telegram.mjs';
 
 test('the catalog has only tags from the fixed list, and an example for every bot', () => {
   assert.deepEqual(TAGS, ['Files', 'Tools', 'Lists', 'Finance', 'Groups', 'Fun'], 'the list of the plan');
   assert.equal(new Set(CATALOG.map(({ id }) => id)).size, CATALOG.length, 'no bot is there twice');
   assert.equal(CATALOG.at(-1).id, 'hello-world', 'Hello World is the last one');
-  for (const { id, tags, chat, beta } of CATALOG) {
+  for (const { id, tags, chat, beta, onlyEnglish } of CATALOG) {
     // No tag fits Hello World, see catalog.js.
     assert.ok(id === 'hello-world' ? tags.length === 0 : tags.length >= 1 && tags.length <= 3, `${id} has ${tags.length} tags`);
     assert.ok(tags.every((tag) => TAGS.includes(tag)) && new Set(tags).size === tags.length, id);
     // Below version 1.0.0, a bot is still being tested, and people must know that before they get it.
     if (existsSync(folderOf(id))) assert.equal(beta !== undefined, readBot(folderOf(id)).description.version.startsWith('0.'), `${id}: Beta`);
+    // A bot with other languages has a file that picks the right one. People must know before if there is none.
+    if (existsSync(folderOf(id))) assert.equal(onlyEnglish ?? false, !existsSync(join(folderOf(id), 'tgcloud', 'lib', 'language.js')), `${id}: onlyEnglish`);
     assert.ok(chat[0].bot === undefined && chat.at(-1).bot, `${id}: the person begins, and the bot has the last word`);
     // A misspelt field would simply not be shown.
     const known = ['you', 'from', 'pictures', 'press', 'bot', 'qr', 'file', 'buttons', 'typed', 'alone'];
@@ -82,10 +85,10 @@ async function typeAndPost({ typed }, deliver) {
 const rowsOf = (markup) => markup.inline_keyboard.map((row) => (row.length === 1 ? row[0].text : row.map(({ text }) => text)));
 
 /** Let the person do one step. Returns what Telegram tells the bot: messages, or the press of a button. */
-async function act(step, chat) {
+async function act(step, chat, person) {
   /** Pack a message as Telegram does: https://core.telegram.org/bots/api#message */
-  const message = (content) => ({ message: { message_id: nextNumber(), date: THEN, from: ANN, chat, ...content } });
-  if (step.press) return [pressIn(chat, ANN, step.press)];
+  const message = (content) => ({ message: { message_id: nextNumber(), date: THEN, from: person, chat, ...content } });
+  if (step.press) return [pressIn(chat, person, step.press)];
   if (step.pictures) {
     const { jpeg } = await load('pictures-to-pdf', 'tests/make-pictures.mjs');
     return Array.from({ length: step.pictures }, (_, i) => {
@@ -104,21 +107,22 @@ async function act(step, chat) {
 
 /**
  * The text of an answer as people see it. Bots may write it with a few marks from HTML. Of a date, Telegram shows the long form and the
- * time (that is what "Dt" means), in the language and the time zone of the reader. In our example, that is English and UTC.
+ * time (that is what "Dt" means), in the language and the time zone of the reader. In our example, that is UTC.
  */
-function asSeen({ text, caption, parse_mode: mode }) {
+function asSeen({ text, caption, parse_mode: mode }, language) {
   if (mode === undefined) return text ?? caption;
   assert.equal(mode, 'HTML');
-  const show = (seconds, options) => new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', ...options }).format(seconds * 1000);
+  const [place, at] = { en: ['en-GB', 'at'], it: ['it-IT', 'alle'] }[language];
+  const show = (seconds, options) => new Intl.DateTimeFormat(place, { timeZone: 'UTC', ...options }).format(seconds * 1000);
   return (text ?? caption)
-    .replace(/<tg-time unix="(\d+)" format="Dt">[^<]*<\/tg-time>/g, (_, seconds) => `${show(seconds, { dateStyle: 'long' })} at ${show(seconds, { timeStyle: 'short' })}`)
+    .replace(/<tg-time unix="(\d+)" format="Dt">[^<]*<\/tg-time>/g, (_, seconds) => `${show(seconds, { dateStyle: 'long' })} ${at} ${show(seconds, { timeStyle: 'short' })}`)
     .replace(/<\/?code>/g, '')
     .replace(/&(lt|gt|amp);/g, (_, name) => ({ lt: '<', gt: '>', amp: '&' })[name]);
 }
 
 /** Write an answer of the bot in the way of catalog.js, so that the two can be compared. */
-async function asStep(sent) {
-  const step = { bot: asSeen(sent) };
+async function asStep(sent, language) {
+  const step = { bot: asSeen(sent, language) };
   if (sent.photo) {
     // The only bot that sends a photo sends a QR code. Read the fields back out of its picture.
     const { fieldsOf, readPng } = await load('qr-code', 'tests/read-qr.mjs');
@@ -133,9 +137,10 @@ async function asStep(sent) {
   return step;
 }
 
-/** Play an example with a bot. Returns the chat with the bot's real answers. */
-async function play(id, chat) {
+/** Play an example with a bot, for a person whose Telegram has this language. Returns the chat with the bot's real answers. */
+async function play(id, chat, language = 'en') {
   reset();
+  const person = { ...ANN, language_code: language };
   const handlers = {};
   for (const type of ['message', 'callback_query', 'inline_query']) {
     if (existsSync(join(folderOf(id), 'tgcloud', 'handlers', `${type}.js`))) handlers[type] = (await load(id, `tgcloud/handlers/${type}.js`)).default;
@@ -154,20 +159,21 @@ async function play(id, chat) {
       real.push(await typeAndPost(step, deliver));
       continue;
     }
-    const updates = await act(step, place);
+    const updates = await act(step, place, person);
     const before = newest();
     // The pictures of an album arrive all at once.
     await Promise.all(updates.map(deliver));
     const answers = answersSince(before);
-    real.push(step, ...await Promise.all(answers.map(asStep)));
+    real.push(step, ...await Promise.all(answers.map((answer) => asStep(answer, language))));
   }
   return real;
 }
 
-for (const { id, chat } of CATALOG) {
+for (const [language, { id, chat }] of LANGUAGES.flatMap((one) => CATALOG.map((bot) => [one, bot]))) {
   // The bots live in repos of their own. GitHub fetches them before the tests, see .github/workflows/tests.yml.
-  test(`the example of ${id} shows what the bot really answers`, { skip: !existsSync(folderOf(id)) && 'not on this computer' }, async () => {
-    assert.deepEqual(await play(id, chat), chat, 'if the bot is right, change the example in botshelf/page/catalog.js');
+  test(`the example of ${id} shows what the bot really answers (${language})`, { skip: !existsSync(folderOf(id)) && 'not on this computer' }, async () => {
+    const example = chatIn(chat, wordsFor(language).t);
+    assert.deepEqual(await play(id, example, language), example, 'if the bot is right, change the example in botshelf/page/catalog.js, or its translation');
   });
 }
 

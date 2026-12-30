@@ -33,12 +33,26 @@ import { UPDATES } from './server.js';
 
 /** The program's name on Cloudflare, and the name that people see on the "Authorize" page during the test. */
 const NAME = 'otb-botshelf';
-/** What people read in Telegram: the bot's name, the text in the empty chat, and the text in its profile. */
+/** Where the code of this master bot is. The AGPL asks for such a link: whoever uses the bot must be able to get its code. */
+const SOURCE = 'https://github.com/opentgbots/app';
+/**
+ * What people read in Telegram: the bot's name, the text in the empty chat (up to 512 letters), and the text in its profile (up to 120).
+ * The last part of each line is the language. An empty one is for everybody whose language isn't here. The name is the same everywhere.
+ */
 const TEXTS = [
-  ['Name', 'name', 'Open-Source Bots'],
-  ['Description', 'description', 'Pick an open-source bot and get your own private copy of it. No coding needed.\n\nPress "Start" to open your Bot Shelf.'],
-  ['ShortDescription', 'short_description', 'Your own private copies of open-source bots. No coding needed.'],
+  ['Name', 'name', 'Open-Source Bots', ''],
+  ['Description', 'description', `Pick an open-source bot and get your own private copy of it. No coding needed.\n\nPress "Start" to open your Bot Shelf.\n\nThe code: ${SOURCE}`, ''],
+  ['Description', 'description', `Scegli un bot open source e ricevine una copia privata, tutta tua. Non serve saper programmare.\n\nPremi "Avvia" per aprire il tuo Bot Shelf.\n\nIl codice: ${SOURCE}`, 'it'],
+  ['ShortDescription', 'short_description', `Your own private copies of open-source bots. No coding needed.\nCode: ${SOURCE}`, ''],
+  ['ShortDescription', 'short_description', `Le tue copie private di bot open source. Senza programmare.\nCodice: ${SOURCE}`, 'it'],
 ];
+/** The menu that appears when somebody types "/" in the chat, by language as above. */
+const COMMANDS = {
+  '': { start: 'Open your Bot Shelf', privacy: 'What happens to your data' },
+  it: { start: 'Apri il tuo Bot Shelf', privacy: 'Che cosa succede ai tuoi dati' },
+};
+/** Telegram's way to name a language in a call. Without it, a call is about everybody whose language has no text of its own. */
+const inLanguage = (language) => (language ? { language_code: language } : {});
 /** The bot's picture. picture.svg says how to change it. */
 const PICTURE = readFileSync(new URL('./picture.jpg', import.meta.url));
 /** The same two permissions as in experiment 8: programs and databases. */
@@ -142,7 +156,7 @@ async function releaseOldBots(origin) {
       const { url } = await telegram('getWebhookInfo', {}, line);
       if (url !== `${origin}/telegram`) continue; // it is free already, or works for another program
       await telegram('setChatMenuButton', { menu_button: { type: 'default' } }, line);
-      await telegram('deleteMyCommands', {}, line);
+      for (const language of Object.keys(COMMANDS)) await telegram('deleteMyCommands', inLanguage(language), line);
       // This comes last. If something above fails, the next install still finds the bot connected, and tries again.
       await telegram('deleteWebhook', {}, line);
       say(`ok  the bot in the line ${line} no longer belongs to the Bot Shelf`);
@@ -195,14 +209,13 @@ async function install() {
   await telegram('setWebhook', { url: `${origin}/telegram`, secret_token: webhookSecret, allowed_updates: UPDATES });
   await telegram('setChatMenuButton', { menu_button: { type: 'web_app', text: 'Open', web_app: { url: `${origin}/` } } });
   // Telegram allows only few changes of these texts per day, so we change only what is different.
-  for (const [method, field, text] of TEXTS) {
-    if ((await telegram(`getMy${method}`))[field] !== text) await telegram(`setMy${method}`, { [field]: text });
+  for (const [method, field, text, language] of TEXTS) {
+    if ((await telegram(`getMy${method}`, inLanguage(language)))[field] !== text) await telegram(`setMy${method}`, { [field]: text, ...inLanguage(language) });
   }
-  // The menu that appears when somebody types "/" in the chat.
-  await telegram('setMyCommands', { commands: [
-    { command: 'start', description: 'Open your Bot Shelf' },
-    { command: 'privacy', description: 'What happens to your data' },
-  ] });
+  for (const [language, descriptions] of Object.entries(COMMANDS)) {
+    const commands = Object.entries(descriptions).map(([command, description]) => ({ command, description }));
+    await telegram('setMyCommands', { commands, ...inLanguage(language) });
+  }
   say('ok  Telegram knows where to find it, and what it is called');
 
   // Creating bots for people has to be switched on. Telegram documents a call for that; BotFather is the other way.

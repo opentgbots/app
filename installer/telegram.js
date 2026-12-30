@@ -1,5 +1,5 @@
 /**
- * The four calls to Telegram that an install needs.
+ * The calls to Telegram that an install needs.
  * Reference: https://core.telegram.org/bots/api
  *
  * A bot can't connect or disconnect itself: the adapter refuses these calls.
@@ -18,14 +18,20 @@ export function createTelegram(token, send) {
     throw new InstallerError('bot-token', 'This doesn\'t look like a bot token. Copy the whole token from BotFather.');
   }
 
-  /** Make one call and return the `result` part of Telegram's answer. */
+  /**
+   * Make one call and return the `result` part of Telegram's answer.
+   * @param {string} method
+   * @param {object | FormData} [parameters] normally an object. A file can only be sent inside a form
+   */
   async function call(method, parameters = {}) {
+    // A form must not name its type here: whoever sends it adds that, together with the mark that separates its fields.
+    const content = parameters instanceof FormData ? { body: parameters }
+      : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(parameters) };
     let answer;
     try {
       const response = await send(`https://api.telegram.org/bot${token}/${method}`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(parameters),
+        ...content,
       });
       answer = await response.json();
     } catch {
@@ -49,5 +55,24 @@ export function createTelegram(token, send) {
     setWebhook: (parameters) => call('setWebhook', parameters),
     /** Change what the bot may do, as its owner could in BotFather. Settings that aren't named stay as they are. */
     setMySettings: (parameters) => call('setMySettings', parameters),
+
+    // The look of the bot, see look.js. With `language_code`, the first four are about the text in one language.
+    getMyDescription: (parameters) => call('getMyDescription', parameters),
+    setMyDescription: (parameters) => call('setMyDescription', parameters),
+    getMyShortDescription: (parameters) => call('getMyShortDescription', parameters),
+    setMyShortDescription: (parameters) => call('setMyShortDescription', parameters),
+    /** The pictures of somebody. A bot may ask this about itself too. */
+    getUserProfilePhotos: (parameters) => call('getUserProfilePhotos', parameters),
+    /**
+     * Give the bot a picture.
+     * @param {Blob} picture a JPG file
+     */
+    setMyProfilePhoto(picture) {
+      const form = new FormData();
+      // The first field says that the picture is in the field called "file".
+      form.set('photo', JSON.stringify({ type: 'static', photo: 'attach://file' }));
+      form.set('file', picture, 'picture.jpg');
+      return call('setMyProfilePhoto', form);
+    },
   };
 }

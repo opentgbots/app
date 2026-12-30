@@ -835,7 +835,7 @@ QR Code, Message Info, Pictures to PDF and Hello World now answer in Italian if 
 
 - **Telegram names the language with every message and every press** (`language_code`), so nobody has to choose and nothing has to be stored.
 - **Another language needs one more file and one more line.** A test compares all files, so that no text can be missing.
-- **Not translated yet:** Split Expenses, the Bot Shelf, and the few texts of our shared code, such as "This is not your bot." In a group, people may have
+- **Not translated yet:** Split Expenses, and the few texts of our shared code, such as "This is not your bot." (The Bot Shelf followed one day later, see below.) In a group, people may have
   different languages, so Split Expenses needs a decision first.
 - **Installed bots stay English** until their owner presses "Update".
 - **Not tried yet:** the Italian texts on a real phone.
@@ -850,3 +850,50 @@ The owner had no time left for the last tests, so the next session begins with t
 - **The Italian texts** haven't been read on a phone.
 
 A couple of friends get the public bot in the meantime. If something goes wrong for them at one of these places, look there first.
+
+## The look of new bots, and the Bot Shelf in Italian (30 December 2026)
+
+The tests with friends and with Split Expenses need more time, so session 16 improved small things first.
+
+### The look of new bots
+
+A new bot had no picture and an empty chat. Now it gets the robot that stands for it on the person's own shelf, a description, and a short text for its profile: what it
+does, "Created with the help of" our bot, and a link to its code. Both texts exist in English and Italian.
+
+| Question to the real Telegram, with the test bot | Answer |
+| --- | --- |
+| Does it take a picture that a bot sends for itself? | **Yes**, as a JPG file inside a form (`setMyProfilePhoto`) |
+| May our page, in a browser, send that form and read the answer? | **Yes.** Tried with an invalid token: the browser let us read Telegram's "Unauthorized". So the picture doesn't need our server |
+| Do line breaks and links in the descriptions stay? | **Yes**, letter by letter, in both languages |
+| Can a bot see whether it has a picture already? | **Yes**, `getUserProfilePhotos` works with the bot's own number |
+| What does Telegram say about a language without a text? | An empty text, and not the one for everybody |
+
+- **Only the token can change the look**, and we have it only during an install. So bots that people have already installed keep their old look when they press "Update".
+- **The look can't stop an install.** It comes last, and whatever fails is left out.
+- **What an owner has chosen stays.** We set a picture only if there is none, and texts only if there are none or if they are ours.
+- **The picture is painted in the browser**, from the same description of the robot as the drawing on the shelf. So the two can't differ.
+
+### The Bot Shelf in Italian
+
+- **The page, the answers in the chat, the privacy policy and the bot's profile** follow the language of the person's Telegram app. The pages that open in a normal
+  browser follow the browser, or the language in the link.
+- **The English text stays in the code and is the key to its translation.** So the code can be read without a list, and a changed English text makes a test fail
+  until its translation is looked at again.
+- **A test plays the example chats in both languages with the real bots.** Their Italian answers are therefore exactly what people get.
+- **We now use the language**, so the privacy policy and "What we store" say so. We still store nothing.
+- **Split Expenses carries the label "Only in English"** on the Italian page. It and the texts of our shared code still wait for their translation.
+
+### Links to the code
+
+They are now in both descriptions of the public bot, and on the page of each bot on the shelf, between its version and "Open my bot".
+
+### The online tests
+
+- **The tests of the Bot Shelf and of the installer must not run at the same moment.** Both ask Cloudflare for the list of all our bots, and then for the running
+  version of each. If one test deletes a bot in between, the other one stops with "This Worker does not exist on your account". One after the other, they pass.
+- A person could see the same only by removing a bot on one device in the second in which another device loads the shelf. Pressing "Try again" solves it.
+
+### Only tested on the computer so far
+
+- **The Italian page and a new bot's picture and texts on a phone.** On the computer, our stage showed them with an invented Telegram and Cloudflare.
+- Everything in "Still open after session 15" is still open.

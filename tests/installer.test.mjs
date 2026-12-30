@@ -536,3 +536,57 @@ test('typed answers get the type of their question', () => {
   assert.deepEqual([toAnswer({ type: 'yes_no' }, 'Yes'), toAnswer({ type: 'yes_no' }, 'maybe')], [true, undefined]);
   assert.equal(toAnswer({ type: 'text' }, '5'), '5');
 });
+
+// --- The look of a new bot -------------------------------------------------------------------------------------------------------------------
+
+/** A look as the page makes it, with an invented picture. `about` differs between the tests. */
+const lookWith = (about = 'Says hello.') => ({
+  picture: new Blob(['a picture'], { type: 'image/jpeg' }),
+  texts: [
+    { language: '', description: `${about} Created with @shelf_bot`, short: 'By @shelf_bot' },
+    { language: 'it', description: `${about} Creato con @shelf_bot`, short: 'Da @shelf_bot' },
+  ],
+  mark: '@shelf_bot',
+});
+
+test('install: a new bot gets its picture and its texts, and without a look it stays as it is', async () => {
+  const world = fakeWorld();
+  await installerFor(world).install(bot(), { botToken: BOT_TOKEN });
+  assert.deepEqual(world.look, { pictures: [], setMyDescription: {}, setMyShortDescription: {} });
+
+  await installerFor(world).install(bot(), { botToken: BOT_TOKEN, look: lookWith() });
+  assert.deepEqual(world.look.setMyDescription, { '': 'Says hello. Created with @shelf_bot', it: 'Says hello. Creato con @shelf_bot' });
+  assert.deepEqual(world.look.setMyShortDescription, { '': 'By @shelf_bot', it: 'Da @shelf_bot' });
+  const [{ type, file }] = world.look.pictures;
+  assert.equal(type, 'static');
+  assert.equal(await file.text(), 'a picture');
+});
+
+test('install: a repetition sets nothing twice, and our own old text is replaced', async () => {
+  const world = fakeWorld();
+  const changes = () => world.calls.filter((call) => /setMy(Short|Desc|Profile)/.test(call)).length;
+  await installerFor(world).install(bot(), { botToken: BOT_TOKEN, look: lookWith() });
+  assert.equal(changes(), 5);
+  await installerFor(world).install(bot(), { botToken: BOT_TOKEN, look: lookWith() });
+  assert.equal(changes(), 5, 'Telegram allows only few changes in a short time');
+  await installerFor(world).install(bot(), { botToken: BOT_TOKEN, look: lookWith('Counts sheep.') });
+  assert.match(world.look.setMyDescription[''], /^Counts sheep/, 'the same Telegram bot has become another bot of the shelf');
+});
+
+test('install: what the owner has chosen in BotFather stays', async () => {
+  const world = fakeWorld();
+  world.look = { pictures: ['the owner\'s'], setMyDescription: { '': 'My own words' }, setMyShortDescription: {} };
+  await installerFor(world).install(bot(), { botToken: BOT_TOKEN, look: lookWith() });
+  assert.deepEqual(world.look.pictures, ['the owner\'s']);
+  assert.deepEqual(world.look.setMyDescription, { '': 'My own words' });
+  assert.equal(world.look.setMyShortDescription[''], 'By @shelf_bot', 'this one was empty');
+});
+
+test('install: trouble with the look never stops it', async () => {
+  const world = fakeWorld();
+  /** Telegram refuses everything about the look, as it does after too many changes. */
+  const send = (url, options) => (/Description|Photo/.test(url)
+    ? Response.json({ ok: false, error_code: 429, description: 'Too Many Requests: retry after 80000' }) : world.send(url, options));
+  const { link } = await installerFor(world, { send }).install(bot(), { botToken: BOT_TOKEN, look: lookWith() });
+  assert.equal(await world.open(1, link), 'claimed');
+});

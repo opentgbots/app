@@ -9,7 +9,7 @@
 import { RECORD } from './stored.js';
 
 /** The day of the last change. People see it under the title. */
-export const VERSION = '29 December 2026';
+export const VERSION = '30 December 2026';
 
 /** Web addresses in the lines become links. */
 export const POLICY = [
@@ -32,9 +32,10 @@ export const POLICY = [
   {
     title: 'What we receive, and from whom',
     lines: [
-      'From Telegram, whenever you use our page or write to the bot: your Telegram number, your name, and, if you have them, your username, language, photo and whether you have Telegram Premium. Telegram decides what it sends. We use only the number, to know that it is really you.',
+      'From Telegram, whenever you use our page or write to the bot: your Telegram number, your name, and, if you have them, your username, language, photo and whether you have Telegram Premium. Telegram decides what it sends. We use only two things: the number, to know that it is really you, and the language, to answer you in it.',
       'From Telegram, when you create a bot here: the new bot\'s number, name and token.',
       'From Cloudflare, after you press "Authorize": a one-time code.',
+      'From your browser, when you open this policy or come back from Cloudflare: the language that it prefers. We use it only to show the page in that language.',
       'From you: a key or a token, if you paste one.',
     ],
   },

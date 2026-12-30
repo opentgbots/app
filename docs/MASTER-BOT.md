@@ -66,10 +66,13 @@ have none.
 Do this before anybody uses your master bot.
 
 - `botshelf/picture.jpg`: the picture, so that people can tell your copy from ours.
-- `botshelf/deploy.mjs`: the name and the descriptions, at `TEXTS`. Please don't call your copy "Open-Source Bots" or "OpenTgBots",
-  because people would think that it is ours.
+- `botshelf/deploy.mjs`: the name and the descriptions, at `TEXTS`, and the link to your code, at `SOURCE`. Please don't call your copy
+  "Open-Source Bots" or "OpenTgBots", because people would think that it is ours.
 - `botshelf/page/privacy.js`: the privacy policy says who is responsible. For your copy, that is you.
 - `botshelf/server.js` and `botshelf/page/index.html`: the name also appears on the pages.
+- `botshelf/page/catalog.js`: `sourceOf` says where the code of the bots is. Change it if you offer changed bots.
+- `botshelf/page/it.js`: the Italian texts, also of the privacy policy. Each one stands beside its English text. If you change an English
+  text, change its line there too. `npm test` tells you which ones are missing.
 - The licence is the AGPL: if you change the code and let others use it, you must offer them your changed code.
 
 ### 6. Put it online
@@ -131,6 +134,20 @@ the next run would change them back. Telegram allows only a few such changes a d
 
 The picture is `botshelf/picture.jpg`, made from `botshelf/picture.svg`. The beginning of the second file says how. The command sets a new picture
 only once. So if you change it in BotFather, your picture stays until the file `picture.jpg` changes.
+
+## The look of the bots that people create
+
+Every new bot gets the robot from the shelf as its picture, and a description in English and Italian: what it does, that it was created with
+the help of your master bot, and where its code is. The texts are in `botshelf/page/look.js`.
+
+This happens only while a bot is installed or connected again, because only then is its token there. An update changes nothing about it. A
+picture or a text that the owner has chosen stays.
+
+## Languages
+
+The Bot Shelf speaks English and Italian. It follows the language of the person's Telegram app; everybody else reads English. For another
+language, copy `botshelf/page/it.js`, translate it, and add it in `botshelf/page/language.js`, `botshelf/package.mjs` and at `TEXTS` and
+`COMMANDS` in `botshelf/deploy.mjs`. `npm test` finds missing texts.
 
 ## Take it offline
 

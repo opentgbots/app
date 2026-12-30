@@ -2,7 +2,8 @@
  * Draws a small robot for every bot on the shelf.
  *
  * The robot is computed from a text, for example the bot's name on Cloudflare. The same text always gives the same robot,
- * so people recognise their bots, and nothing has to be stored or loaded for it.
+ * so people recognise their bots, and nothing has to be stored or loaded for it. portrait.js makes a picture file of the same robot, for
+ * the bot's profile in Telegram.
  */
 
 const SVG = 'http://www.w3.org/2000/svg';
@@ -41,23 +42,45 @@ const MOUTHS = [
 ];
 
 /**
+ * Decide how a robot looks, without drawing it yet. So the page and the picture file can't show two different robots.
+ *
+ * @param {string} text decides how the robot looks
+ * @returns {{ hue: number, body: string, line: string, shapes: [string, object][] }} `hue` is the place of its colour on the colour wheel,
+ *   from 0 to 359, `body` and `line` are two shades of it, and `shapes` are drawn one after the other on a field of 80 x 80
+ */
+export function designOf(text) {
+  const number = mix(text);
+  const hue = number % 360;
+  // Different digits of the number decide about different parts, so all combinations are possible.
+  const pick = (choices, shift) => choices[(number >>> shift) % choices.length];
+  // The commas are the older way to write a colour. Every browser understands them, also when it paints a picture.
+  const body = `hsl(${hue}, 65%, 55%)`;
+  return {
+    hue,
+    body,
+    line: `hsl(${hue}, 55%, 32%)`, // the lines and the antenna are a darker shade of the same colour
+    shapes: [
+      ...pick(TOPS, 9),
+      ['rect', { x: 14, y: 20, width: 52, height: 46, rx: 13, fill: body }],
+      ['path', { d: 'M27 66V74M53 66V74' }], // two short legs, so that it stands on the shelf
+      ...pick(EYES, 13),
+      ...pick(MOUTHS, 17),
+    ],
+  };
+}
+
+/** How thick the lines of a robot are, on its field of 80 x 80. */
+export const LINE_WIDTH = 3;
+
+/**
  * @param {string} text decides how the robot looks
  * @returns {SVGElement}
  */
 export function robot(text) {
-  const number = mix(text);
-  const colour = `hsl(${number % 360} 65% 55%)`;
+  const { line, shapes } = designOf(text);
   const picture = draw('svg', { viewBox: '0 0 80 80', class: 'robot', 'aria-hidden': 'true' });
-  // The lines and the antenna are a darker shade of the same colour.
-  const lines = draw('g', { stroke: `hsl(${number % 360} 55% 32%)`, fill: 'none', 'stroke-width': 3, 'stroke-linecap': 'round' });
-  const pick = (choices, shift) => choices[(number >>> shift) % choices.length].map(([shape, attributes]) => draw(shape, attributes));
-  lines.append(
-    ...pick(TOPS, 9),
-    draw('rect', { x: 14, y: 20, width: 52, height: 46, rx: 13, fill: colour }),
-    draw('path', { d: 'M27 66V74M53 66V74' }), // two short legs, so that it stands on the shelf
-    ...pick(EYES, 13),
-    ...pick(MOUTHS, 17),
-  );
+  const lines = draw('g', { stroke: line, fill: 'none', 'stroke-width': LINE_WIDTH, 'stroke-linecap': 'round' });
+  lines.append(...shapes.map(([shape, attributes]) => draw(shape, attributes)));
   picture.append(lines);
   return picture;
 }

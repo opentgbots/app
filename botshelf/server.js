@@ -14,6 +14,7 @@
  *   POST /telegram           what Telegram tells our bot
  *   POST /api/new-bot        prepare Telegram's window for creating a bot
  *   POST /api/bot-token      get the token of the bot that this person has just created
+ *   POST /api/maker          the username of this master bot, for the profile of a new bot
  *   POST /api/sign-in        what the page needs for the link to Cloudflare's "Authorize" page
  *   POST /api/letter         has the person come back from Cloudflare, or created a bot? See mailbox.js
  *   POST /api/letter-done    the page has used it: forget it, and take the button out of the chat
@@ -22,6 +23,7 @@
  */
 
 import { mailbox } from './mailbox.js';
+import { wordsFor } from './page/language.js';
 import { POLICY, VERSION } from './page/privacy.js';
 import { readInitData, readNote, writeNote } from './proof.js';
 import { refuse, toBot, toCloudflare } from './relay.js';
@@ -58,10 +60,11 @@ const escape = (text) => text.replace(/[&<>"']/g, (character) => `&#${character.
 /**
  * A simple page for a normal browser, outside Telegram. It runs no code at all, so its rule allows nothing but our own style
  * sheet.
+ * @param {string} language for example "en"
  * @param {string} title a plain text
  * @param {string} content safe HTML: everything in it that isn't ours has been through `escape`
  */
-const plainPage = (title, content, look = '') => new Response(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+const plainPage = (language, title, content, look = '') => new Response(`<!doctype html><html lang="${language}"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <title>${escape(title)} · Open-Source Bots</title><link rel="stylesheet" href="/page/page.css"><main class="${look}"><h1>${escape(title)}</h1>${content}</main></html>`, {
   headers: {
     'Content-Type': 'text/html; charset=utf-8',
@@ -75,9 +78,18 @@ const plainPage = (title, content, look = '') => new Response(`<!doctype html><h
 /** One line of the policy as HTML. Web addresses in it become links; a full stop after an address isn't part of it. */
 const policyLine = (line) => `<li>${escape(line).replace(/https:\/\/[^\s]+[^\s.]/g, (address) => `<a href="${address}">${address}</a>`)}</li>`;
 
-/** The privacy policy. It is the same for everybody, so it is put together only once. */
-const POLICY_HTML = `<p class="hint">Open-Source Bots, version of ${escape(VERSION)}</p><div id="record">${
-  POLICY.map(({ title, lines }) => `<h2>${escape(title)}</h2><ul>${lines.map(policyLine).join('')}</ul>`).join('')}</div>`;
+/** The privacy policy, in the language of `words`. */
+function policyPage({ language, t }) {
+  const parts = POLICY.map(({ title, lines }) => `<h2>${escape(t(title))}</h2><ul>${lines.map((line) => policyLine(t(line))).join('')}</ul>`);
+  return plainPage(language, t('Privacy policy'), `<p class="hint">${escape(t('Open-Source Bots, version of {day}', { day: t(VERSION) }))}</p>`
+    + `<div id="record">${parts.join('')}</div>`);
+}
+
+/**
+ * The words for somebody who visits us with a normal browser. We don't know who that is, but every browser says which languages its person
+ * prefers, for example "it-IT,it;q=0.9,en;q=0.8". The first one counts. A link of ours can also name the language itself, with "?lang=it".
+ */
+const wordsOf = (request, url) => wordsFor(url.searchParams.get('lang') ?? request.headers.get('Accept-Language')?.split(/[,;]/)[0].trim());
 
 /**
  * @param {Record<string, { type: string, text: string }>} files the page's files by address, for example "/page/page.js"
@@ -109,9 +121,11 @@ export function createServer(files, send = (...call) => fetch(...call)) {
    *
    * It goes two ways: into the letter box, where the open page finds it at once, and into the chat, behind a button. The
    * button is for people who have closed the page. When the page has used the letter, it takes the button away again.
+   *
+   * `text` is already in the person's language, and `t` translates the button.
    */
-  async function deliver(env, origin, person, kind, letter, text) {
-    const message = await sendButton(env, origin, person, text, 'Continue', letter).catch(() => null);
+  async function deliver(env, origin, person, kind, letter, text, t) {
+    const message = await sendButton(env, origin, person, text, t('Continue'), letter).catch(() => null);
     await mailbox(env, person, kind, 'PUT', { ...letter, message: message?.message_id });
   }
 
@@ -123,17 +137,22 @@ export function createServer(files, send = (...call) => fetch(...call)) {
       return new Response('refused', { status: 403 });
     }
     const { message } = await request.json();
+    const { language, t } = wordsFor(message?.from?.language_code);
     if (message?.managed_bot_created) {
       // The person has just created a bot through us. We write down for ourselves whose bot it is, in a signed note
       // inside the button, because we have no database.
       const { bot } = message.managed_bot_created;
       const note = await writeNote('bot', [bot.id, message.from.id], NOTE_SECONDS, env.BOT_TOKEN);
-      await deliver(env, origin, message.from.id, 'bot', { note }, `@${bot.username} is yours. It can't do anything yet.`);
+      await deliver(env, origin, message.from.id, 'bot', { note },
+        t('@{username} is yours. It can\'t do anything yet.', { username: bot.username }), t);
     } else if (message?.chat.type === 'private' && message.text?.startsWith('/privacy')) {
       // The address is written out, so that it can also be copied, for example for BotFather.
-      await telegram(env, 'sendMessage', { chat_id: message.chat.id, text: `What happens to your data: ${origin}/privacy` });
+      await telegram(env, 'sendMessage', { chat_id: message.chat.id, text: t('What happens to your data: {address}', {
+        // Without a language in the address, the policy follows the browser. For English that is good enough, and the address stays short.
+        address: `${origin}/privacy${language === 'en' ? '' : `?lang=${language}`}`,
+      }) });
     } else if (message?.chat.type === 'private') {
-      await sendButton(env, origin, message.chat.id, 'Pick a bot, and get your own private copy of it.', 'Open Bot Shelf');
+      await sendButton(env, origin, message.chat.id, t('Pick a bot, and get your own private copy of it.'), t('Open Bot Shelf'));
     }
     return new Response('OK');
   }
@@ -146,22 +165,22 @@ export function createServer(files, send = (...call) => fetch(...call)) {
    * The browser isn't Telegram, so the page that waits for the code can't see it. We pass the code on. That is safe: the
    * code is worth nothing without a random text that never left the page (see page/access.js).
    */
-  async function comeBack(url, env, origin) {
+  async function comeBack(url, env, origin, { language, t }) {
     const state = url.searchParams.get('state');
     // The note in "state" was written for one person. So nobody can send a stranger's code into someone else's chat.
     const [person] = await readNote('sign-in', state, env.BOT_TOKEN) ?? [];
-    let title = 'This link has expired';
-    let text = 'Please go back to Telegram and start again.';
+    let title = t('This link has expired');
+    let text = t('Please go back to Telegram and start again.');
     if (person && url.searchParams.get('code')) {
-      await deliver(env, origin, person, 'sign-in', { code: url.searchParams.get('code'), state }, 'Cloudflare said yes.');
-      title = 'Done';
-      text = 'Go back to Telegram. The page there goes on by itself.';
+      await deliver(env, origin, person, 'sign-in', { code: url.searchParams.get('code'), state }, t('Cloudflare said yes.'), t);
+      title = t('Done');
+      text = t('Go back to Telegram. The page there goes on by itself.');
     } else if (person) {
       await mailbox(env, person, 'sign-in', 'PUT', { refused: true, state });
-      title = 'Nothing has changed';
-      text = 'You didn\'t allow it. You can go back to Telegram.';
+      title = t('Nothing has changed');
+      text = t('You didn\'t allow it. You can go back to Telegram.');
     }
-    return plainPage(title, `<p>${escape(text)}</p><a class="button" href="https://t.me/${escape(env.BOT_USERNAME)}">Back to Telegram</a>`, 'middle');
+    return plainPage(language, title, `<p>${escape(text)}</p><a class="button" href="https://t.me/${escape(env.BOT_USERNAME)}">${escape(t('Back to Telegram'))}</a>`, 'middle');
   }
 
   // --- What our page asks for -----------------------------------------------------------------------------------
@@ -205,6 +224,7 @@ export function createServer(files, send = (...call) => fetch(...call)) {
       if (letter?.message) await telegram(env, 'deleteMessage', { chat_id: person.id, message_id: letter.message }).catch(() => {});
       return json({});
     }
+    if (url.pathname === '/api/maker') return json({ username: env.BOT_USERNAME });
     if (url.pathname === '/api/sign-in') {
       return json({
         clientId: env.OAUTH_CLIENT_ID,
@@ -221,8 +241,8 @@ export function createServer(files, send = (...call) => fetch(...call)) {
       try {
         if (url.pathname === '/telegram' && request.method === 'POST') return await hear(request, env, url.origin);
         if (url.pathname === '/version') return new Response(env.VERSION, { headers: { 'Cache-Control': 'no-store' } });
-        if (url.pathname === '/privacy') return plainPage('Privacy policy', POLICY_HTML);
-        if (url.pathname === '/back') return await comeBack(url, env, url.origin);
+        if (url.pathname === '/privacy') return policyPage(wordsOf(request, url));
+        if (url.pathname === '/back') return await comeBack(url, env, url.origin, wordsOf(request, url));
         if (url.pathname.startsWith('/api/')) return await api(request, url, env);
       } catch (error) {
         // Our messages contain no tokens. "error" itself could, for example inside an address, so only the text of

@@ -30,6 +30,7 @@ export function fakeWorld() {
     databases: new Map(), // name -> { uuid, name, d1 }
     webhook: {}, // what Telegram was told with setWebhook
     settings: null, // what Telegram was told with setMySettings
+    look: { pictures: [], setMyDescription: {}, setMyShortDescription: {} }, // the first bot's pictures, and its texts by language
     left: [], // the groups that a bot has left
     revoked: false, // true: Telegram no longer knows the bot token
     botToken: BOT_TOKEN, // the token that Telegram accepts; BotFather can replace it
@@ -48,7 +49,9 @@ export function fakeWorld() {
   // --- Telegram ------------------------------------------------------------------------------
   function telegram(url, options) {
     const [, token, method] = url.match(/bot([^/]+)\/(\w+)$/);
-    const parameters = options.body ? JSON.parse(options.body) : {};
+    // A picture comes in a form, and everything else as JSON.
+    const isForm = options.body instanceof FormData;
+    const parameters = options.body && !isForm ? JSON.parse(options.body) : {};
     const other = world.otherBots.get(token);
     // Every bot has its own connection. The first one keeps it in world.webhook, where many tests look for it.
     const it = other ?? { id: 1000, username: 'invented_bot', get webhook() { return world.webhook; }, set webhook(value) { world.webhook = value; } };
@@ -58,6 +61,17 @@ export function fakeWorld() {
       getWebhookInfo: () => ({ url: it.webhook.url ?? '', pending_update_count: 0 }),
       setWebhook: () => { it.webhook = parameters; return true; },
       setMySettings: () => { it.settings = parameters; world.settings = parameters; return true; },
+      getMyDescription: () => ({ description: world.look.setMyDescription[parameters.language_code ?? ''] ?? '' }),
+      setMyDescription: () => { world.look.setMyDescription[parameters.language_code ?? ''] = parameters.description; return true; },
+      getMyShortDescription: () => ({ short_description: world.look.setMyShortDescription[parameters.language_code ?? ''] ?? '' }),
+      setMyShortDescription: () => { world.look.setMyShortDescription[parameters.language_code ?? ''] = parameters.short_description; return true; },
+      getUserProfilePhotos: () => ({ total_count: world.look.pictures.length, photos: [] }),
+      setMyProfilePhoto: () => {
+        // Telegram looks into the field that the first one names after "attach://".
+        const { type, photo } = JSON.parse(options.body.get('photo'));
+        world.look.pictures.push({ type, file: options.body.get(photo.replace('attach://', '')) });
+        return true;
+      },
       leaveChat: () => { world.left.push(parameters.chat_id); return true; },
       deleteWebhook: () => { it.webhook = {}; return true; },
       sendMessage: () => ({ message_id: 1 }),

@@ -8,6 +8,9 @@
  * each word. Whoever changes a bot's texts will see there which example has to follow.
  */
 
+/** Where the code of a bot is. Each bot has a repo of its own, which is called like the bot. */
+export const sourceOf = (id) => `https://github.com/opentgbots/${id}`;
+
 /**
  * All tags that exist, in the order in which the page shows them. The list is fixed, so that there are never two tags for the same
  * thing. The page shows a tag only if at least one bot has it.
@@ -69,7 +72,9 @@ const QR_CODE = [
  *
  * `beta` is for a bot that is still being tested. It says what that means, and the bot gets the label "Beta". Take it away when the bot reaches
  * version 1.0.0.
- * @type {{ id: string, tags: string[], beta?: string, chat: Step[] }[]}
+ *
+ * `onlyEnglish` is for a bot that has no other language yet. People with another language then read that before they create it.
+ * @type {{ id: string, tags: string[], beta?: string, onlyEnglish?: boolean, chat: Step[] }[]}
  */
 export const CATALOG = [
   {
@@ -77,6 +82,7 @@ export const CATALOG = [
     tags: ['Finance', 'Groups'],
     beta: 'We are still testing this bot, so it may make mistakes. Try it with something small first, such as one evening with friends, and not '
       + 'with a whole holiday.',
+    onlyEnglish: true,
     chat: [
       { press: 'Add an expense' },
       {
@@ -132,3 +138,17 @@ export const CATALOG = [
     ],
   },
 ];
+
+/**
+ * An example in another language. The bot answers there in its own words, so a test plays the translated examples too.
+ *
+ * @param {Step[]} chat
+ * @param {(text: string) => string} t translates a text, see language.js. What has no translation stays as it is, such as a bot's English buttons
+ * @returns {Step[]}
+ */
+export const chatIn = (chat, t) => chat.map((step) => {
+  const translated = { ...step };
+  for (const field of ['you', 'press', 'typed', 'bot']) if (step[field] !== undefined) translated[field] = t(step[field]);
+  if (step.buttons) translated.buttons = step.buttons.map((row) => (Array.isArray(row) ? row.map((text) => t(text)) : t(row)));
+  return translated;
+});

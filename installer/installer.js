@@ -16,6 +16,7 @@ import { UPDATES_TABLE } from '../shared/adapter/once.js';
 import { ANSWER_FITS, UPDATE_TYPES, checkDescription, worksInGroups } from '../shared/contract/bot-json.js';
 import { PREFIX, createCloudflare } from './cloudflare.js';
 import { InstallerError } from './errors.js';
+import { giveLook } from './look.js';
 import { START, differences, labelOf, packageBot, sharedVersion } from './package.js';
 import { createTelegram } from './telegram.js';
 
@@ -275,11 +276,12 @@ export function createInstaller({
    * The caller must keep the bot token until this has succeeded, and should forget it afterwards.
    *
    * @param {Bot} bot
-   * @param {{ botToken: string, place?: string, answers?: object, takeOver?: boolean }} options `place` is explained at
-   *   `nameOf`. `answers` is question id -> answer. `takeOver` connects the Telegram bot even if it is already connected to another program, which then goes silent
+   * @param {{ botToken: string, place?: string, answers?: object, takeOver?: boolean, look?: import('./look.js').Look }} options `place` is
+   *   explained at `nameOf`. `answers` is question id -> answer. `takeOver` connects the Telegram bot even if it is already connected to another
+   *   program, which then goes silent. `look` is the picture and the texts that a new bot gets in Telegram. Without it, they stay as they are
    * @returns {Promise<{ username: string, link: string | null }>} `link` is null if the bot already has an owner
    */
-  async function install(bot, { botToken, place = bot.description.id, answers = {}, takeOver = false }) {
+  async function install(bot, { botToken, place = bot.description.id, answers = {}, takeOver = false, look = null }) {
     mustFollowContract(bot);
     const { description } = bot;
     const name = nameOf(place);
@@ -362,6 +364,8 @@ export function createInstaller({
     if ((await telegram.getWebhookInfo()).url !== url) {
       throw new InstallerError('telegram', 'Telegram didn\'t save the bot\'s address. Please install again.');
     }
+    // The bot works now. This comes last, because it only makes it prettier.
+    if (look) await giveLook(telegram, me.id, look);
     onStep('connected');
     return { username: me.username, link: await makeLink(database, me.username) };
   }

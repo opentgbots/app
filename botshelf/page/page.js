@@ -10,16 +10,25 @@
 import { createCloudflare, tokenLink } from '/installer/cloudflare.js';
 import { createInstaller, isOlder, placeFor } from '/installer/installer.js';
 import { createAccess } from './access.js';
-import { CATALOG, TAGS } from './catalog.js';
+import { CATALOG, TAGS, chatIn, sourceOf } from './catalog.js';
 import { exampleChat } from './chat.js';
 import { createChoice } from './choice.js';
+import { wordsFor } from './language.js';
 import { createLetters } from './letters.js';
+import { textsOf } from './look.js';
+import { portrait } from './portrait.js';
 import { robot } from './robot.js';
 import { createSend } from './send.js';
 import { RECORD } from './stored.js';
 import { createVault } from './vault.js';
 
 const telegram = window.Telegram.WebApp;
+/**
+ * The person's language. `t` translates our own texts, and `told` the finished messages of the installer and of our server, see language.js.
+ *
+ * "Unsafe" is Telegram's word for: nobody has checked this yet. For the language that doesn't matter. Our server checks who the person is.
+ */
+const { language, t, told } = wordsFor(telegram.initDataUnsafe.user?.language_code);
 const { ask, forInstaller } = createSend(telegram.initData);
 const vault = createVault(telegram, window.sessionStorage);
 const access = createAccess({ vault, ask, origin: window.location.origin });
@@ -41,12 +50,12 @@ const DELETE_A_BOT = 'https://t.me/BotFather?start=deletebot';
 
 /** The steps of an install in the installer's order, in words for people. */
 const STEPS = {
-  'telegram-checked': 'Look at your bot in Telegram',
-  database: 'Make a place for its data',
-  program: 'Make a place for its program',
-  uploaded: 'Upload the bot',
-  address: 'Wait until it wakes up. This can take two minutes',
-  connected: 'Connect it to Telegram',
+  'telegram-checked': t('Look at your bot in Telegram'),
+  database: t('Make a place for its data'),
+  program: t('Make a place for its program'),
+  uploaded: t('Upload the bot'),
+  address: t('Wait until it wakes up. This can take two minutes'),
+  connected: t('Connect it to Telegram'),
 };
 
 let catalogue; // all bots that one can get: what their bot.json says, with our tags and examples from catalog.js
@@ -65,7 +74,7 @@ const links = new Map(); // place -> the one-time link that makes the person the
 
 /** Get a file of ours that is written as JSON. */
 const load = (path) => fetch(path).then((file) => file.json()).catch(() => {
-  throw new Error('Open-Source Bots could not be reached. Check your internet connection and try again.');
+  throw new Error(t('Open-Source Bots could not be reached. Check your internet connection and try again.'));
 });
 
 /** Load the descriptions of all bots that one can get, and add what our own catalog says about them. */
@@ -87,6 +96,24 @@ async function withCode(id) {
 /** Find a part of the page by its id. */
 const part = (id) => document.getElementById(id);
 
+/**
+ * Translate everything that index.html says. It is written there in English, so that the page shows something before any code has run.
+ *
+ * A "text node" is a piece of text between two tags. Line breaks and spaces at its ends belong to the file and not to the text, so they stay.
+ */
+function translatePage() {
+  document.documentElement.lang = language; // programs that read the page aloud choose their voice by this
+  const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  while (texts.nextNode()) {
+    const node = texts.currentNode;
+    const text = node.data.trim();
+    if (text) node.data = node.data.replace(text, () => t(text.replace(/\s+/g, ' ')));
+  }
+  for (const name of ['aria-label', 'placeholder']) {
+    for (const element of document.querySelectorAll(`[${name}]`)) element.setAttribute(name, t(element.getAttribute(name)));
+  }
+}
+
 /** Make an element with a text. `textContent` never treats a text as code, wherever it comes from. */
 function make(tag, text, look = '') {
   const element = document.createElement(tag);
@@ -101,6 +128,17 @@ function say(text, look = '') {
   part('status').className = look;
   part('status').hidden = !text;
   if (text) window.scrollTo(0, 0); // the message is at the top
+}
+
+/** Tell the person what went wrong. The message may come from the installer, which speaks only English. */
+const sayWrong = (error) => say(told(error.message), 'bad');
+
+/** A link to the code of one of our bots. It opens in the browser. */
+function sourceLink(id) {
+  const link = make('a', t('See its source code'));
+  link.href = sourceOf(id);
+  link.addEventListener('click', (event) => { event.preventDefault(); telegram.openLink(link.href); });
+  return link;
 }
 
 /** Telegram's own "Back" button, at the top of its window. Computers and old versions get one inside the page. */
@@ -142,7 +180,7 @@ function onPress(id, work) {
     try {
       await work();
     } catch (error) {
-      say(error.message, 'bad');
+      sayWrong(error);
     } finally {
       for (const button of buttons) button.disabled = false;
       part(id).classList.remove('working');
@@ -195,11 +233,11 @@ async function askForAccess(bot = null) {
   accessToken = null;
   wanted = bot;
   signIn = await access.link();
-  part('host-title').textContent = bot ? 'Where should your bot live?' : 'Get your Bot Shelf back';
-  part('host-line').textContent = bot ? `${bot.name} needs a home on the internet, so that it can answer you day and night. For now, there is one place:`
-    : 'Connect the same Cloudflare account as before. Your bots are still there.';
+  part('host-title').textContent = bot ? t('Where should your bot live?') : t('Get your Bot Shelf back');
+  part('host-line').textContent = bot ? t('{name} needs a home on the internet, so that it can answer you day and night. For now, there is one place:', { name: t(bot.name) })
+    : t('Connect the same Cloudflare account as before. Your bots are still there.');
   show('host');
-  if (!await vault.isSafe()) say('This Telegram can\'t keep your access safely, so it forgets it when you close this page. Better use your phone.');
+  if (!await vault.isSafe()) say(t('This Telegram can\'t keep your access safely, so it forgets it when you close this page. Better use your phone.'));
 }
 
 /** There is access now. Go on with whatever the person came for. */
@@ -247,7 +285,7 @@ async function inAccount(work, onStep) {
     accessToken = await access.renew();
     if (accessToken && accessToken !== refused) return attempt();
     await askForAccess();
-    throw new Error('Cloudflare no longer lets us in. Your bots keep running. Please connect your account again.');
+    throw new Error(t('Cloudflare no longer lets us in. Your bots keep running. Please connect your account again.'));
   }
 }
 
@@ -276,17 +314,17 @@ function goToCloudflare() {
       letters.done('sign-in');
       await access.cancel();
       await askForAccess(wanted);
-      say('You didn\'t allow it, so nothing has changed.');
+      say(t('You didn\'t allow it, so nothing has changed.'));
     } else if (await useCode(letter)) {
       await goOn();
     } else {
       await askForAccess(wanted);
-      say('That didn\'t work. Please try again.', 'bad');
+      say(t('That didn\'t work. Please try again.'), 'bad');
     }
   })).catch(async (error) => {
     // If we already have access, only the last step failed, for example a look into the account. Then "Authorize" once more wouldn't help.
     if (visible === 'loading') await (accessToken ? openShelf() : askForAccess(wanted)).catch(() => showFirst());
-    say(error.message, 'bad');
+    sayWrong(error);
   });
 }
 for (const id of ['allow', 'again']) part(id).addEventListener('click', () => { say(''); goToCloudflare(); });
@@ -309,21 +347,21 @@ for (const [id, link] of [
 
 onPress('use-key', async () => {
   const key = part('key').value.trim();
-  if (!key) throw new Error('Paste your key first.');
+  if (!key) throw new Error(t('Paste your key first.'));
   // BotFather's tokens begin with a number and a colon. People have to handle both kinds, so they may mix them up.
-  if (/^\d+:/.test(key)) throw new Error('This is a bot\'s token from BotFather. Here you need the key from Cloudflare. It starts with "cfat_".');
+  if (/^\d+:/.test(key)) throw new Error(t('This is a bot\'s token from BotFather. Here you need the key from Cloudflare. It starts with "cfat_".'));
   try {
     await createCloudflare(key, forInstaller).tryToken();
   } catch (error) {
     if (error.code !== 'cloudflare-token') throw error; // for example no internet. The key stays in the field
-    throw new Error('Cloudflare doesn\'t accept this key. Did you copy all of it? If it still doesn\'t work, create a new one with step 2.');
+    throw new Error(t('Cloudflare doesn\'t accept this key. Did you copy all of it? If it still doesn\'t work, create a new one with step 2.'));
   }
   await access.paste(key);
   part('key').value = '';
   accessToken = key;
   await goOn();
   // On the page of the bot that they had picked, there is a line about it already, right beside the button.
-  if (visible === 'home') say(bots.length ? 'Connected. Welcome back.' : 'Connected. Now add your first bot.', 'good');
+  if (visible === 'home') say(bots.length ? t('Connected. Welcome back.') : t('Connected. Now add your first bot.'), 'good');
 });
 
 // --- The shelf ---------------------------------------------------------------------------------------------------------
@@ -334,15 +372,16 @@ onPress('use-key', async () => {
  */
 function kindOf({ id, place }) {
   const kind = id ?? place.replace(/-\d+$/, '');
-  return published(kind)?.name ?? kind;
+  const name = published(kind)?.name;
+  return name ? t(name) : kind;
 }
 
 /** What the shelf says about each answer of `stateOf`, and the colour of the dot beside it. */
 const STATES = {
-  running: ['Running', 'good'],
-  refused: ['Needs a new token', 'bad'],
-  old: ['Please update', ''],
-  silent: ['Not answering', 'bad'],
+  running: [t('Running'), 'good'],
+  refused: [t('Needs a new token'), 'bad'],
+  old: [t('Please update'), ''],
+  silent: [t('Not answering'), 'bad'],
 };
 
 const states = new Map(); // place -> what we last asked about this bot, as a promise of one of the words in STATES
@@ -357,8 +396,8 @@ function askState(place) {
 function placeOnShelf(one) {
   const { place, username, version, leaving } = one;
   const button = document.createElement('button');
-  const state = make('small', version ? 'Looking…' : leaving ? 'Half removed' : 'Half installed', `state ${version ? '' : 'bad'}`);
-  button.append(robot(place), make('strong', version ? `@${username}` : 'Unfinished'), make('small', kindOf(one), 'kind'), state);
+  const state = make('small', version ? t('Looking…') : leaving ? t('Half removed') : t('Half installed'), `state ${version ? '' : 'bad'}`);
+  button.append(robot(place), make('strong', version ? `@${username}` : t('Unfinished')), make('small', kindOf(one), 'kind'), state);
   button.addEventListener('click', () => openBot(place));
   // Ask the bot itself how it is. The shelf is already visible meanwhile.
   if (version) {
@@ -377,7 +416,7 @@ function placeOnShelf(one) {
 function showShelf() {
   homeless = null; // whoever is here has not answered what the new bot should become. The button in the chat asks again
   const plus = document.createElement('button');
-  plus.append(make('span', '+', 'plus'), make('strong', 'Add a bot'), make('small', bots.length ? 'There is room for more' : 'Your Bot Shelf is empty'));
+  plus.append(make('span', '+', 'plus'), make('strong', t('Add a bot')), make('small', bots.length ? t('There is room for more') : t('Your Bot Shelf is empty')));
   // The bots that one can add are further down on the same page.
   plus.addEventListener('click', () => {
     const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches; // some people get dizzy from movement
@@ -386,8 +425,8 @@ function showShelf() {
   const last = document.createElement('div');
   last.append(plus);
   part('shelf').replaceChildren(...bots.map(placeOnShelf), last);
-  part('count').textContent = { 0: 'Nothing here yet. Add your first bot.', 1: 'You have one bot. Tap it to see more.' }[bots.length]
-    ?? `You have ${bots.length} bots. Tap one to see more.`;
+  part('count').textContent = { 0: t('Nothing here yet. Add your first bot.'), 1: t('You have one bot. Tap it to see more.') }[bots.length]
+    ?? t('You have {n} bots. Tap one to see more.', { n: bots.length });
   listBots(part('available'));
   show('home');
 }
@@ -407,10 +446,16 @@ function openBot(place) {
   const known = published(id);
   const newer = version && known && isOlder(version, known.version);
   part('bot-robot').replaceChildren(robot(place));
-  part('bot-name').textContent = version ? `@${username}` : 'Unfinished';
-  part('bot-line').textContent = version ? `${known?.name ?? id}, version ${version}${newer ? `. Version ${known.version} is available` : ''}${known ? '' : '. We don\'t offer this bot here, so we can\'t check or update it'}`
-    : leaving ? 'Its removal was interrupted. Press "Remove" to finish it.'
-      : 'Its installation was interrupted. Remove it, then add it again.';
+  part('bot-name').textContent = version ? `@${username}` : t('Unfinished');
+  part('bot-line').textContent = version ? [
+    t('{name}, version {version}', { name: known ? t(known.name) : id, version }),
+    newer && t('Version {version} is available', { version: known.version }),
+    !known && t('We don\'t offer this bot here, so we can\'t check or update it'),
+  ].filter(Boolean).join('. ')
+    : leaving ? t('Its removal was interrupted. Press "Remove" to finish it.')
+      : t('Its installation was interrupted. Remove it, then add it again.');
+  // Everybody can read the code that we published. For a bot from somewhere else, we don't know where its code is.
+  part('bot-source').replaceChildren(...(version && known ? [sourceLink(id)] : []));
   for (const one of ['check', 'update']) part(one).hidden = !version || !known;
   part('refused-name').textContent = `@${username}`;
   part('reconnect').hidden = !known;
@@ -471,12 +516,13 @@ const label = (text, look = '') => make('span', text, `tag ${look}`);
  *
  * We don't write "Stores nothing", because that wouldn't be quite true, see ALWAYS_STORED.
  */
-function labelsOf({ id, tags, stores, beta }) {
+function labelsOf({ id, tags, stores, beta, onlyEnglish }) {
   const row = make('span', '', 'tags');
-  row.append(...tags.map((tag) => label(tag)));
-  if (beta) row.append(label('Beta', 'beta'));
-  if (!stores.length) row.append(label('Stores nothing you send', 'fact'));
-  if (isMine(id)) row.append(label('You have this one', 'mine'));
+  row.append(...tags.map((tag) => label(t(tag))));
+  if (beta) row.append(label(t('Beta'), 'beta'));
+  if (onlyEnglish && language !== 'en') row.append(label(t('Only in English'), 'fact'));
+  if (!stores.length) row.append(label(t('Stores nothing you send'), 'fact'));
+  if (isMine(id)) row.append(label(t('You have this one'), 'mine'));
   return row;
 }
 
@@ -484,7 +530,7 @@ function labelsOf({ id, tags, stores, beta }) {
 function availableBot(bot) {
   const button = make('button', '', 'card');
   const words = document.createElement('span');
-  words.append(make('strong', bot.name), make('small', bot.description), labelsOf(bot));
+  words.append(make('strong', t(bot.name)), make('small', t(bot.description)), labelsOf(bot));
   button.append(robot(bot.id), words);
   button.addEventListener('click', () => pick(bot.id));
   return button;
@@ -499,7 +545,7 @@ function listBots(where) {
   // A tag without any bot would only disappoint people.
   const tags = TAGS.filter((tag) => catalogue.some((bot) => bot.tags.includes(tag)));
   const buttons = [null, ...tags].map((tag) => {
-    const button = make('button', tag ?? 'All', 'choice');
+    const button = make('button', tag ? t(tag) : t('All'), 'choice');
     button.addEventListener('click', () => choose(tag));
     return button;
   });
@@ -513,7 +559,7 @@ function listBots(where) {
   choose(filter);
   const row = make('div', '', 'choices');
   row.setAttribute('role', 'group');
-  row.setAttribute('aria-label', 'Show only');
+  row.setAttribute('aria-label', t('Show only'));
   row.append(...buttons);
   where.replaceChildren(row, ...cards);
 }
@@ -529,46 +575,42 @@ function askAgain(token) {
  * What our shared code keeps for every bot, whatever the bot itself stores: see shared/access/d1-store.js and
  * shared/adapter/once.js. A bot.json doesn't mention it, so we do.
  */
-const ALWAYS_STORED = 'Like every bot here, it also keeps your Telegram number and the numbers of your latest messages. All of it stays in an '
-  + 'account that belongs to you, not with us.';
+const ALWAYS_STORED = t('Like every bot here, it also keeps your Telegram number and the numbers of your latest messages. All of it stays in an '
+  + 'account that belongs to you, not with us.');
 
 /** What to say about who can use a bot. A bot.json names either only the owner, or the owner and groups. */
 const whoCanUse = (access) => (access.includes('group')
-  ? 'You, and everybody in the groups to which you add it. It leaves a group if somebody else adds it.' : 'Only you. It refuses everybody else.');
+  ? t('You, and everybody in the groups to which you add it. It leaves a group if somebody else adds it.') : t('Only you. It refuses everybody else.'));
 
 /** For groups, our shared code keeps some more numbers, see shared/access/groups.js. */
-const STORED_FOR_GROUPS = 'It also keeps the numbers of these groups, and of the people who use it there.';
+const STORED_FOR_GROUPS = t('It also keeps the numbers of these groups, and of the people who use it there.');
 
 /** In a group, the bot holds what other people wrote, and the person who gets the bot answers for that. So they must know it before. */
-const WHO_CAN_READ = 'In a group, everybody there can ask the bot. All of it is stored in your account, so you could also read what the others have '
-  + 'entered. Tell them before they begin. If you remove the bot here, everything it has stored is gone, for the whole group.';
+const WHO_CAN_READ = t('In a group, everybody there can ask the bot. All of it is stored in your account, so you could also read what the others have '
+  + 'entered. Tell them before they begin. If you remove the bot here, everything it has stored is gone, for the whole group.');
 
 /** The facts about a bot, as pairs of a title and lines. All of them come from its bot.json. */
 const factsOf = ({ stores, websites, access: who, setup, version }) => [
-  ['What it stores', [stores.length ? stores.join(' ') : 'Nothing that you send it.', ALWAYS_STORED,
+  [t('What it stores'), [stores.length ? stores.map((line) => t(line)).join(' ') : t('Nothing that you send it.'), ALWAYS_STORED,
     ...(who.includes('group') ? [STORED_FOR_GROUPS] : [])]],
-  ...(who.includes('group') ? [['Who can read it', [WHO_CAN_READ]]] : []),
-  ['Websites it contacts', [websites.length ? websites.join(', ') : 'None. It talks only to Telegram.']],
-  ['Who can use it', [whoCanUse(who)]],
-  ['Questions at the start', setup.length ? setup.map((question) => question.label) : ['None.']],
-  ['Version', [version]],
+  ...(who.includes('group') ? [[t('Who can read it'), [WHO_CAN_READ]]] : []),
+  [t('Websites it contacts'), [websites.length ? websites.join(', ') : t('None. It talks only to Telegram.')]],
+  [t('Who can use it'), [whoCanUse(who)]],
+  [t('Questions at the start'), setup.length ? setup.map((question) => t(question.label)) : [t('None.')]],
+  [t('Version'), [version]],
 ];
 
 /** Fill the explanation of a bot. */
 function explain(bot) {
   part('add-robot').replaceChildren(robot(bot.id));
-  part('add-name').textContent = bot.name;
+  part('add-name').textContent = t(bot.name);
   part('add-labels').replaceChildren(labelsOf(bot));
-  part('add-about').textContent = bot.description;
+  part('add-about').textContent = t(bot.description);
   part('add-beta').hidden = !bot.beta;
-  part('add-beta').textContent = bot.beta ?? '';
-  part('add-chat').replaceChildren(...exampleChat(bot.chat));
+  part('add-beta').textContent = bot.beta ? t(bot.beta) : '';
+  part('add-chat').replaceChildren(...exampleChat(chatIn(bot.chat, t), t));
   part('add-facts').replaceChildren(...factsOf(bot).flatMap(([title, lines]) => [make('dt', title), ...lines.map((line) => make('dd', line))]));
-  // Each bot has a repo of its own, which is called like the bot.
-  const source = make('a', 'See its source code');
-  source.href = `https://github.com/opentgbots/${bot.id}`;
-  source.addEventListener('click', (event) => { event.preventDefault(); telegram.openLink(source.href); });
-  part('add-facts').lastElementChild.append(' · ', source); // behind the version, which is the last fact
+  part('add-facts').lastElementChild.append(' · ', sourceLink(bot.id)); // behind the version, which is the last fact
 }
 
 /** The person has tapped a bot in the list. */
@@ -579,7 +621,7 @@ function pick(id) {
     // There is a Telegram bot already, so there is nothing left to ask.
     const token = homeless;
     homeless = null;
-    busy(() => installWith(id, token, true)).catch((error) => say(error.message, 'bad'));
+    busy(() => installWith(id, token, true)).catch(sayWrong);
     return;
   }
   if (['home', 'first'].includes(visible)) listAt = window.scrollY;
@@ -618,6 +660,21 @@ function showProgress(title, now) {
   }, 1200);
 }
 
+/**
+ * How the new bot shall look in Telegram, see look.js. Undefined if we can't find out, for example without internet. The bot then works too, and
+ * only keeps the empty look that Telegram gives it.
+ * @param {object} description the bot's bot.json
+ * @param {string} place decides about the robot. So the bot has the same picture in Telegram as on the shelf
+ */
+async function lookFor(description, place) {
+  try {
+    const [{ username }, picture] = await Promise.all([ask('maker'), portrait(place)]);
+    return { ...textsOf(description, username), picture };
+  } catch {
+    return undefined;
+  }
+}
+
 let again = null; // what "Try again" does
 /**
  * Install a bot into a new Telegram bot, and open its page afterwards.
@@ -632,12 +689,13 @@ async function installWith(id, botToken, fromLetter = false, place = placeFor(id
   part('making-robot').replaceChildren(robot(place));
   part('retry').hidden = true;
   part('making').classList.remove('stopped');
-  const title = before ? 'Your bot is being connected again' : 'Your bot is moving in';
+  const title = before ? t('Your bot is being connected again') : t('Your bot is moving in');
   showProgress(title, names[0]);
   show('making');
   try {
     const bot = await withCode(id);
-    const { username, link } = await guarded(() => inAccount((installer) => installer.install(bot, { botToken, place }),
+    const look = await lookFor(bot.description, place);
+    const { username, link } = await guarded(() => inAccount((installer) => installer.install(bot, { botToken, place, look }),
       (step) => showProgress(title, names[names.indexOf(step) + 1])));
     if (link) links.set(place, link);
     if (fromLetter) letters.done('bot');
@@ -646,7 +704,7 @@ async function installWith(id, botToken, fromLetter = false, place = placeFor(id
     states.delete(place); // what we knew about it is no longer true
     openBot(place);
     // Without a link, the bot already has its owner.
-    say(link ? 'Your bot is ready. Open it and press "Start". You become its owner.' : 'Your bot is connected again. Your data is still there.', 'good');
+    say(link ? t('Your bot is ready. Open it and press "Start". You become its owner.') : t('Your bot is connected again. Your data is still there.'), 'good');
   } catch (error) {
     // This token doesn't work, or its bot is busy elsewhere. Trying again wouldn't help, another bot does.
     if (['bot-token', 'bot-in-use'].includes(error.code)) {
@@ -673,7 +731,7 @@ part('stop-creating').addEventListener('click', () => { until = 0; });
 onPress('create', async () => {
   part('trouble').hidden = true;
   if (!telegram.isVersionAtLeast('9.6')) {
-    throw new Error('Your Telegram is too old for this. Update it, or use a token from BotFather below.');
+    throw new Error(t('Your Telegram is too old for this. Update it, or use a token from BotFather below.'));
   }
   if (!await hasHome()) return;
   // Bot names are unique in all of Telegram, so we suggest one with a random end. The person can change it. Telegram allows
@@ -681,7 +739,7 @@ onPress('create', async () => {
   const random = [...crypto.getRandomValues(new Uint8Array(3))].map((byte) => byte.toString(16).padStart(2, '0')).join('');
   const { id: kind, name } = picked;
   const username = `${kind.replaceAll('-', '_').slice(0, 18)}_${random}_bot`;
-  const { id } = await ask('new-bot', { name, username });
+  const { id } = await ask('new-bot', { name: t(name), username });
   // Two things tell us how it went: Telegram's window says that it was closed, and the letter says that there is a bot.
   // Telegram's documentation isn't clear about what the window reports, so only the letter counts. After the window has
   // closed without success, we still look for a few seconds.
@@ -691,7 +749,7 @@ onPress('create', async () => {
   } catch {
     // Telegram's helper allows one window at a time. If it never heard that the last one was closed, it refuses every new
     // one, until our page is opened again.
-    throw new Error('Telegram thinks that its last window is still open. Please close this page, open it again and try once more.');
+    throw new Error(t('Telegram thinks that its last window is still open. Please close this page, open it again and try once more.'));
   }
   // onPress has just blocked all buttons. This one appears only now, and must work.
   part('creating').hidden = false;
@@ -706,14 +764,14 @@ onPress('create', async () => {
     // We never hear why. The person may have changed their mind, or Telegram has refused. On a phone, Telegram's window was
     // seen to refuse without a word, so we name the two usual reasons ourselves.
     part('trouble').hidden = false;
-    throw new Error('No bot was created. If you did create one, press "Continue" in the chat.');
+    throw new Error(t('No bot was created. If you did create one, press "Continue" in the chat.'));
   }
   await installWith(kind, (await ask('bot-token', { note: letter.note })).token, true);
 });
 
 onPress('paste', async () => {
   const token = part('token').value.trim();
-  if (!token) throw new Error('Paste the token first.');
+  if (!token) throw new Error(t('Paste the token first.'));
   // The token stays in its field meanwhile. We save it nowhere, so it is gone if the page closes.
   if (!await hasHome()) return;
   part('token').value = '';
@@ -734,25 +792,25 @@ onPress('check', async () => {
   const bot = await withCode(chosen.id);
   const { same, version, otherShared, differences } = await inAccount((installer) => installer.check(bot, { place: chosen.place }));
   // The right code doesn't help if Telegram no longer lets the bot in, so we don't leave it at good news then.
-  if (same && await states.get(chosen.place) === 'refused') say(`Version ${version} is exactly the published code. But the bot needs its new token, see below.`, 'bad');
-  else if (same) say(`Version ${version} is exactly the published code.`, 'good');
+  if (same && await states.get(chosen.place) === 'refused') say(t('Version {version} is exactly the published code. But the bot needs its new token, see below.', { version }), 'bad');
+  else if (same) say(t('Version {version} is exactly the published code.', { version }), 'good');
   // We have only the newest edition here. An older bot differs from it, which is no reason to worry and easy to solve. But
   // the bot's own code, in tgcloud/, must be the same whenever the version is.
   else if (version !== bot.description.version || (otherShared && !differences.some(({ file }) => file.startsWith('tgcloud/')))) {
-    say('Your bot comes from an older edition, so we can\'t compare it. Press "Update", then check again.');
-  } else say(`Not the published code: ${differences.map(({ file, problem }) => `${file} (${problem})`).join(', ')}`, 'bad');
+    say(t('Your bot comes from an older edition, so we can\'t compare it. Press "Update", then check again.'));
+  } else say(t('Not the published code: {files}', { files: differences.map(({ file, problem }) => `${file} (${t(problem)})`).join(', ') }), 'bad');
 });
 
 onPress('update', async () => {
-  say('Updating. This can take a minute. Please keep this page open.');
+  say(t('Updating. This can take a minute. Please keep this page open.'));
   const bot = await withCode(chosen.id);
   const { from, to } = await guarded(() => inAccount((installer) => installer.update(bot, { place: chosen.place })));
   chosen.version = to;
   // The update itself doesn't need the token, so it works without a good one. Ask the new version, and say so.
   const state = await askState(chosen.place);
   openBot(chosen.place);
-  if (state === 'refused') say(`Version ${to} is installed. But the bot needs its new token, see below.`, 'bad');
-  else say(from === to ? `Version ${to} is the newest one. It is installed again.` : `Updated from ${from} to ${to}.`, 'good');
+  if (state === 'refused') say(t('Version {version} is installed. But the bot needs its new token, see below.', { version: to }), 'bad');
+  else say(from === to ? t('Version {version} is the newest one. It is installed again.', { version: to }) : t('Updated from {from} to {to}.', { from, to }), 'good');
 });
 
 part('to-botfather').addEventListener('click', () => telegram.openTelegramLink('https://t.me/BotFather'));
@@ -761,28 +819,28 @@ part('to-botfather').addEventListener('click', () => telegram.openTelegramLink('
 onPress('use-new-token', async () => {
   const { id, place, username } = chosen;
   const token = part('new-token').value.trim();
-  if (!token) throw new Error('Paste the new token first.');
+  if (!token) throw new Error(t('Paste the new token first.'));
   // The token begins with the number of its bot, and so does the end of the place. Only a bot that a developer installed with the
   // command has a place without a number. There, the installer notices another bot by itself.
   if (/-\d+$/.test(place) && /^\d+:/.test(token) && placeFor(id, token) !== place) {
-    throw new Error(`This token belongs to another bot. In BotFather, choose @${username}.`);
+    throw new Error(t('This token belongs to another bot. In BotFather, choose @{username}.', { username }));
   }
   await installWith(id, token, false, place);
 });
 
 onPress('remove', async () => {
-  if (!await isSure('Are you sure?', 'This deletes the bot\'s program and all its data. It can\'t be undone. The empty bot stays in Telegram. '
-    + 'We show you afterwards how to delete it there.', 'Remove')) return;
-  say('Removing. This can take a minute. Please keep this page open.');
+  if (!await isSure(t('Are you sure?'), t('This deletes the bot\'s program and all its data. It can\'t be undone. The empty bot stays in Telegram. '
+    + 'We show you afterwards how to delete it there.'), t('Remove'))) return;
+  say(t('Removing. This can take a minute. Please keep this page open.'));
   const { telegram: result } = await guarded(() => inAccount((installer) => installer.remove(chosen.place)));
   links.delete(chosen.place);
   bots = bots.filter((one) => one.place !== chosen.place);
   // The last step is the person's, so it gets a page of its own. In a line above the shelf, people overlooked it. For a bot
   // that was only half installed, we don't know the name.
-  part('gone-name').textContent = chosen.username ? `@${chosen.username}` : 'the bot that you have just removed';
+  part('gone-name').textContent = chosen.username ? `@${chosen.username}` : t('the bot that you have just removed');
   part('gone-failed').hidden = result !== 'failed';
   show('gone');
-  say('The bot\'s program and all its data are deleted.', 'good');
+  say(t('The bot\'s program and all its data are deleted.'), 'good');
 });
 for (const id of ['delete-bot', 'make-room']) part(id).addEventListener('click', () => telegram.openTelegramLink(DELETE_A_BOT));
 part('gone-done').addEventListener('click', goBack);
@@ -790,31 +848,31 @@ part('gone-done').addEventListener('click', goBack);
 // --- Access and record ---------------------------------------------------------------------------------------------------
 
 onPress('forget', async () => {
-  if (!await isSure('Are you sure?', 'Your bots keep running. But without Cloudflare, you can\'t see your Bot Shelf, and you can\'t change your bots from '
-    + 'here. To get everything back, just connect the same Cloudflare account again.', 'Forget')) return;
+  if (!await isSure(t('Are you sure?'), t('Your bots keep running. But without Cloudflare, you can\'t see your Bot Shelf, and you can\'t change your bots from '
+    + 'here. To get everything back, just connect the same Cloudflare account again.'), t('Forget'))) return;
   const pasted = await access.isPasted();
   const ended = await access.forget();
   await choice.forget();
   if (pasted) {
     await askForAccess(); // "Back" leads there
     show('connect'); // the link for deleting the key is there
-    say('Your phone has forgotten the key, and your bots keep running. The key itself still works. To end it, delete "OpenSourceBots" with the link at the end of this page.');
+    say(t('Your phone has forgotten the key, and your bots keep running. The key itself still works. To end it, delete "OpenSourceBots" with the link at the end of this page.'));
     return;
   }
   showFirst();
-  say(ended ? 'The access has ended, and your bots keep running. To see your Bot Shelf again, connect the same Cloudflare account.'
-    : 'Your bots keep running. This phone has forgotten the access, but Cloudflare didn\'t confirm. You can end it in your Cloudflare profile.', ended ? 'good' : 'bad');
+  say(ended ? t('The access has ended, and your bots keep running. To see your Bot Shelf again, connect the same Cloudflare account.')
+    : t('Your bots keep running. This phone has forgotten the access, but Cloudflare didn\'t confirm. You can end it in your Cloudflare profile.'), ended ? 'good' : 'bad');
 });
 
 for (const { title, lines } of RECORD) {
   const list = document.createElement('ul');
-  list.append(...lines.map((line) => make('li', line)));
-  part('record').append(make('h2', title), list);
+  list.append(...lines.map((line) => make('li', t(line))));
+  part('record').append(make('h2', t(title)), list);
 }
 for (const button of document.querySelectorAll('.to-stored')) button.addEventListener('click', () => { say(''); storedFrom = visible; show('stored'); });
 
 /** The policy is a page of its own, for the browser, so that people can also read it before they open Telegram. */
-for (const button of document.querySelectorAll('.to-privacy')) button.addEventListener('click', () => telegram.openLink(`${window.location.origin}/privacy`));
+for (const button of document.querySelectorAll('.to-privacy')) button.addEventListener('click', () => telegram.openLink(`${window.location.origin}/privacy?lang=${language}`));
 
 /** A link to Telegram opens inside Telegram. */
 part('botfather').addEventListener('click', (event) => { event.preventDefault(); telegram.openTelegramLink(part('botfather').href); });
@@ -832,6 +890,7 @@ async function enter() {
   if (letter?.code) await useCode(letter);
 }
 
+translatePage();
 telegram.ready(); // tells Telegram to hide its loading picture
 telegram.expand();
 /** What the button "Continue" in the chat brought along: a code or a note. "Try again" needs it a second time. */
@@ -867,7 +926,7 @@ function begin() {
     if (visible === 'loading' && catalogue) await (accessToken ? openShelf().catch(() => {}) : showFirst());
     part('looking').hidden = true;
     part('start-again').hidden = false; // seen only if the first part is still the visible one
-    say(error.message, 'bad');
+    sayWrong(error);
   });
 }
 part('start-again').addEventListener('click', begin);

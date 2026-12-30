@@ -49,6 +49,9 @@ const { origin } = new URL(hook.url);
 /** Ask our own server something as the invented person 1. */
 const ask = (path, options = {}) => fetch(origin + path, { ...options, headers: { 'X-Telegram-Init-Data': proofFor(1), ...options.headers } });
 
+/** What a browser sends whose person prefers Italian. */
+const ITALIAN = { headers: { 'Accept-Language': 'it' } };
+
 // The groups don't depend on each other, so they run at the same time.
 await Promise.all([
   async function files() {
@@ -161,6 +164,11 @@ await Promise.all([
   async function privacy() {
     const page = await (await fetch(`${origin}/privacy`)).text();
     check('everybody can read the privacy policy', page.includes('Privacy policy') && page.includes('On our side, for good: nothing'));
+    const italian = await (await fetch(`${origin}/privacy`, ITALIAN)).text();
+    check('people with an Italian browser read it in Italian', italian.includes('Informativa sulla privacy') && italian.includes('Da noi, per sempre: niente'));
+    const texts = await Promise.all(['getMyDescription', 'getMyDescription?language_code=it', 'getMyShortDescription', 'getMyShortDescription?language_code=it'].map(telegram));
+    check('its descriptions name the code, in both languages', texts.every((text) => (text.description ?? text.short_description).includes('https://github.com/opentgbots/app'))
+      && texts[0].description !== texts[1].description);
     check('the chat has the commands /start and /privacy', (await telegram('getMyCommands')).map(({ command }) => command).join() === 'start,privacy');
   },
 

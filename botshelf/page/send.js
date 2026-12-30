@@ -4,7 +4,7 @@
  * The installer thinks that it can call everybody directly, as a program on a computer can. A web page can't. So this
  * file takes the installer's requests and sends each one the way that works:
  *
- *   to Telegram      directly, but written as a form
+ *   to Telegram      directly, but written as a form. The picture of a new bot goes this way too, so it never reaches our server
  *   to anywhere else through BotShelf's server, see relay.js
  */
 
@@ -41,7 +41,8 @@ export function createSend(initData, send = (...call) => fetch(...call)) {
     if (url.hostname === 'api.telegram.org') {
       // For a request with JSON, a browser first asks the other side for permission, and Telegram doesn't answer that
       // question. For a form it doesn't ask, and Telegram accepts forms as well. Lists and yes/no values are written as
-      // JSON inside the form, as Telegram wants it.
+      // JSON inside the form, as Telegram wants it. A call with a file is a form already.
+      if (options.body instanceof FormData) return send(address, { method: 'POST', body: options.body });
       const fields = Object.entries(JSON.parse(options.body ?? '{}'))
         .map(([name, value]) => [name, typeof value === 'string' ? value : JSON.stringify(value)]);
       return send(address, { method: 'POST', body: new URLSearchParams(fields) });

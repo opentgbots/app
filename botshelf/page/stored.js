@@ -24,7 +24,7 @@ export const RECORD = [
       'Your access to Cloudflare, with everything that this page does there. Cloudflare doesn\'t let a page do this alone.',
       'If you pasted a key from Cloudflare, that key. With "Authorize", what passes through ends after an hour. A pasted key works until you delete it at Cloudflare.',
       'Your bot\'s token, while the bot is being installed.',
-      'Who you are on Telegram: your number, name, username, language and photo. Telegram sends this along. We use only the number.',
+      'Who you are on Telegram: your number, name, username, language and photo. Telegram sends this along. We use only the number, and the language to answer you in it.',
       'What you write to Open-Source Bots in the chat. Our server only looks whether it says "/privacy", and answers.',
     ],
   },

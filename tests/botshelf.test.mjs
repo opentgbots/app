@@ -11,6 +11,8 @@ import { createAccess } from '../botshelf/page/access.js';
 import { CATALOG } from '../botshelf/page/catalog.js';
 import { createChoice } from '../botshelf/page/choice.js';
 import { createLetters } from '../botshelf/page/letters.js';
+import { pathOf } from '../botshelf/page/portrait.js';
+import { designOf } from '../botshelf/page/robot.js';
 import { POLICY } from '../botshelf/page/privacy.js';
 import { createSend } from '../botshelf/page/send.js';
 import { RECORD } from '../botshelf/page/stored.js';
@@ -81,7 +83,7 @@ test('a note is accepted only unchanged, in time, and for its own purpose', asyn
 
 test('nothing under /api/ works without Telegram\'s proof', async () => {
   const { calls, ask } = serverWith();
-  for (const path of ['/api/new-bot', '/api/bot-token', '/api/sign-in', '/api/letter', '/api/letter-done', '/api/cloudflare/accounts', '/api/bot?at=https://otb-a.b.workers.dev']) {
+  for (const path of ['/api/new-bot', '/api/bot-token', '/api/sign-in', '/api/letter', '/api/letter-done', '/api/maker', '/api/cloudflare/accounts', '/api/bot?at=https://otb-a.b.workers.dev']) {
     assert.equal((await ask(path, {}, 'user=%7B%22id%22%3A1%7D&hash=00')).status, 400, path);
   }
   assert.deepEqual(calls, []);
@@ -196,6 +198,49 @@ test('everybody can read the privacy policy, and it contains the whole record of
   assert.ok(calls[0].sent.text.includes(`${ORIGIN}/privacy`));
 });
 
+test('people with an Italian Telegram or browser get everything in Italian', async () => {
+  const { calls, visit, tell, ask } = serverWith();
+  const from = { id: 1, language_code: 'it' };
+  const chat = { id: 1, type: 'private' };
+  await tell({ message: { from, chat, text: '/start' } });
+  assert.match(calls[0].sent.text, /^Scegli un bot/);
+  assert.equal(calls[0].sent.reply_markup.inline_keyboard[0][0].text, 'Apri il Bot Shelf');
+  await tell({ message: { from, chat, text: '/privacy' } });
+  assert.ok(calls[1].sent.text.endsWith(`${ORIGIN}/privacy?lang=it`), 'the browser may have another language than Telegram');
+  await tell({ message: { from, chat, managed_bot_created: { bot: { id: 5, username: 'a_bot' } } } });
+  assert.match(calls[2].sent.text, /^@a_bot è tuo/);
+  assert.equal(calls[2].sent.reply_markup.inline_keyboard[0][0].text, 'Continua');
+
+  const italian = { headers: { 'Accept-Language': 'it-IT,it;q=0.9,en;q=0.8' } };
+  for (const [path, options] of [['/privacy?lang=it', {}], ['/privacy', italian]]) {
+    const html = await (await visit(path, options)).text();
+    assert.ok(html.includes('<html lang="it">') && html.includes('Informativa sulla privacy') && html.includes('Da noi, per sempre: niente'), path);
+  }
+  assert.match(await (await visit('/privacy?lang=en', italian)).text(), /<html lang="en">.*Privacy policy/s, 'what the link says counts more');
+  assert.match(await (await visit('/privacy?lang="><script>')).text(), /<html lang="en">/, 'an invented language never gets into the page');
+
+  const state = await writeNote('sign-in', [1], 60, OUR_TOKEN);
+  assert.match(await (await visit(`/back?code=abc&state=${state}`, italian)).text(), /va avanti da sola/);
+  assert.equal(calls.at(-1).sent.text, 'Cloudflare ha detto di sì.');
+  assert.deepEqual(await (await ask('/api/maker', {})).json(), { username: 'shelf_bot' });
+});
+
+test('the picture of a new bot shows the same robot as the shelf', () => {
+  // Without a browser, there is nothing to paint on. So we check that every shape of every robot can become a line.
+  const kinds = new Set();
+  for (let i = 0; i < 200; i += 1) {
+    const { shapes, hue } = designOf(`qr-code-${i}`);
+    assert.ok(hue >= 0 && hue < 360);
+    for (const [shape, attributes] of shapes) {
+      kinds.add(`${shape} ${attributes.class ?? ''}`.trim());
+      assert.match(pathOf(shape, attributes), /^M[\d.]+ [\d.]+[-\d.MLHVQahvz ]+$/);
+    }
+  }
+  assert.deepEqual([...kinds].sort(), ['circle', 'circle eye', 'circle solid', 'path', 'rect', 'rect eye']);
+  assert.deepEqual(designOf('qr-code-1'), designOf('qr-code-1'), 'the same bot always has the same robot');
+  assert.throws(() => pathOf('star', {}), /star/);
+});
+
 test('the bot says nothing about new or changed bots any more, and doesn\'t ask Telegram for that news', async () => {
   const { calls, tell } = serverWith();
   assert.deepEqual(UPDATES, ['message']);
@@ -252,6 +297,7 @@ function pageIn(world) {
   // Telegram gets forms from the page. The fake world reads JSON, so translate; and check that the browser wouldn't have
   // to ask Telegram for permission first.
   const outside = (url, options) => {
+    if (options?.body instanceof FormData) assert.deepEqual(Object.keys(options).sort(), ['body', 'method'], 'nor may a form with a picture');
     if (!(options?.body instanceof URLSearchParams)) return world.send(url, options);
     assert.equal(options.headers, undefined, 'a form for Telegram must not have extra headers');
     const read = (value) => { try { return JSON.parse(value); } catch { return value; } };
@@ -271,7 +317,10 @@ test('the installer works from the page: install, open, check, update, remove', 
       setup: [], websites: [], stores: [], schedules: {}, reads_all_messages: false },
     files: { 'tgcloud/handlers/message.js': 'export default () => {};' },
   };
-  const { link } = await installer.install(bot, { botToken: BOT_TOKEN });
+  const look = { picture: new Blob(['robot']), texts: [{ language: '', description: 'By @shelf_bot', short: 'By @shelf_bot' }], mark: '@shelf_bot' };
+  const { link } = await installer.install(bot, { botToken: BOT_TOKEN, look });
+  assert.equal(await world.look.pictures[0].file.text(), 'robot', 'the picture arrives');
+  assert.equal(world.look.setMyDescription[''], 'By @shelf_bot');
   assert.ok(world.webhook.allowed_updates.includes('message') && world.webhook.drop_pending_updates === true, 'lists and yes/no arrive intact');
   assert.equal(await world.open(1, link), 'claimed');
   assert.equal((await installer.check(bot)).same, true);
